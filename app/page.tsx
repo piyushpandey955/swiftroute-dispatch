@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import {
   addressNumber, addressNumberLabel, advanceShift, cities, deliveries, deliveryLabel, followUpNeeded,
-  getIssue, instruction, issueLabel, openingShift, timeLabel, validCorrection,
+  getIssue, instruction, issueLabel, openingShift, parcelLabel, timeLabel, validCorrection,
   type Delivery, type Handoff, type Issue, type Shift, type Update,
 } from "../lib/shift";
 import { readShift, saveShift, ShiftChangedError } from "../lib/storage";
@@ -90,6 +90,14 @@ const handoffLabels: Record<Handoff, string> = {
   acknowledged: "Confirmed by driver",
   "follow-up": "Check with driver",
 };
+
+function updateLabel(update: Update) {
+  if (update.issue === "loading") {
+    if (update.status === "phone" || update.status === "acknowledged") return "Parcel moved";
+    if (update.status === "sent") return "Waiting for parcel collection";
+  }
+  return handoffLabels[update.status];
+}
 
 export default function DispatchPage() {
   const [shift, setShift] = useState(openingShift);
@@ -330,7 +338,7 @@ export default function DispatchPage() {
   async function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"], delivery = selected.delivery) {
     const previousUpdate = shift.updates[delivery.id];
     if (!canEdit || !previousUpdate || !["queued", "sent"].includes(previousUpdate.status)) return;
-    if (shift.minute >= delivery.actBy) return;
+    if (followUpNeeded(delivery, previousUpdate, shift.minute)) return;
     if (status === "acknowledged" && (handoffBlocked || previousUpdate.status !== "sent")) return;
     const update = { ...previousUpdate, status, callOutcome };
     const saved = await commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
@@ -436,6 +444,7 @@ export default function DispatchPage() {
   const exampleUpdate = shift.updates[example.delivery.id];
   const showReconnect = reconnectPrompt && handoffBlocked && exampleUpdate?.status === "queued";
   const exampleDone = exampleUpdate?.status === "acknowledged" || exampleUpdate?.status === "phone";
+  const noticeIsTransfer = deliveryNotice && shift.updates[deliveryNotice.delivery.id]?.issue === "loading";
   const exampleLate = followUpNeeded(example.delivery, exampleUpdate, shift.minute);
   const networkStatus = networkCheck === "checking"
     ? "Checking the network"
@@ -556,8 +565,12 @@ export default function DispatchPage() {
         </section>}
         {!showReconnect && deliveryNotice && <section className="delivery-notice" aria-label="Delivery update">
           <div role="status">
-            <strong>{deliveryLabel(deliveryNotice.delivery)} {moveCopy[deliveryNotice.status].title}</strong>
-            <p>{moveCopy[deliveryNotice.status].description}</p>
+            <strong>{deliveryNotice.status === "confirmed" && noticeIsTransfer
+              ? `Parcel moved for ${deliveryLabel(deliveryNotice.delivery).toLowerCase()}`
+              : `${deliveryLabel(deliveryNotice.delivery)} ${moveCopy[deliveryNotice.status].title}`}</strong>
+            <p>{noticeIsTransfer && deliveryNotice.status === "sent"
+              ? "The driver can confirm once they have collected the parcel."
+              : moveCopy[deliveryNotice.status].description}</p>
             {deliveryNotice.otherChanges > 0 && <p>{deliveryNotice.otherChanges} other {deliveryNotice.otherChanges === 1 ? "delivery changed" : "deliveries changed"}.</p>}
           </div>
           <div className="delivery-notice-actions">
@@ -589,7 +602,7 @@ export default function DispatchPage() {
                 const remaining = delivery.actBy - shift.minute;
                 return <li key={delivery.id}>
                   <button className="queue-item" aria-haspopup="dialog" data-selected={selectedId === delivery.id} onClick={() => openDelivery(delivery)}>
-                    <span className="item-main"><span className="item-id">{deliveryLabel(delivery)} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
+                    <span className="item-main"><span className="item-id">{deliveryLabel(delivery)} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{updateLabel(update)}</small>}</span>
                     <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && (remaining <= 10 || (queueView === "active" && index === 0)) ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Time passed"}</small></span>
                     <span className="queue-item-action" aria-hidden="true"><span>Open</span><ChevronRight size={15} /></span>
                   </button>
@@ -650,7 +663,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
   const expired = followUpNeeded(delivery, update, minute);
   const timeChange = issue === "window" || issue === "availability";
   const label = issue === "address" ? addressNumberLabel(delivery) : issue === "access" ? "Gate code" : "New delivery time";
-  const submitLabel = issue === "address" ? "Save address" : issue === "access" ? "Save gate code" : issue === "loading" ? "Confirm parcel moved" : "Save new time";
+  const submitLabel = issue === "address" ? "Save address" : issue === "access" ? "Save gate code" : issue === "loading" ? "Send move request to driver" : "Save new time";
   const correction = issue === "loading" ? delivery.assignedVan ?? "" : value;
   const availableFrom = delivery.availableFrom ?? delivery.planned;
   const earliestTime = timeLabel(issue === "availability" ? availableFrom : delivery.planned);
@@ -683,7 +696,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
         <div><dt>Parcel is on</dt><dd>{delivery.loadedOnVan}</dd></div>
         <div><dt>Parcel belongs on</dt><dd>{delivery.assignedVan}</dd></div>
       </dl>
-      <p>Ask the loading team to move the parcel to {delivery.assignedVan}. Confirm once they’ve moved it.</p>
+      <p>Ask the {delivery.assignedVan} driver to meet {delivery.loadedOnVan} at <strong>{delivery.meetingPoint ?? "the agreed meeting point"}</strong> and collect {parcelLabel(delivery).toLowerCase()}.</p>
     </div>}
     {timeChange && (
       <div className="issue-summary">
@@ -697,16 +710,16 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
       </div>
     )}
     <div className="detail-facts">
-      <div><span>Assigned driver</span><strong>{delivery.driver}</strong></div>
-      <div><span>Tell driver by</span><strong><Clock3 size={15} /> {timeLabel(delivery.actBy)}</strong></div>
+      <div><span>{issue === "loading" ? `${delivery.assignedVan} driver` : "Assigned driver"}</span><strong>{delivery.driver}</strong></div>
+      <div><span>{issue === "loading" ? "Send request by" : "Tell driver by"}</span><strong><Clock3 size={15} /> {timeLabel(delivery.actBy)}</strong></div>
     </div>
 
     {update && <div className="saved-info">
-      <p><strong>{handoffLabels[update.status]}</strong><small>Saved at {timeLabel(update.savedAt)}</small></p>
+      <p><strong>{updateLabel(update)}</strong><small>Saved at {timeLabel(update.savedAt)}</small></p>
       <p>{instruction(delivery, update)}</p>
       {update.callOutcome && <small>Last call · {update.callOutcome}</small>}
     </div>}
-    {expired && <p className="follow-up">It’s past {timeLabel(delivery.actBy)}. Check whether the driver already tried to deliver this package.</p>}
+    {expired && <p className="follow-up">It’s past {timeLabel(delivery.actBy)}. {issue === "loading" ? "Check whether the vans can still meet." : "Check whether the driver already tried to deliver this package."}</p>}
     {!update && !expired && <form onSubmit={submit} className="edit-form">
       {issue !== "loading" && <>
         <label htmlFor="correction">{label}</label>
@@ -727,10 +740,13 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
       <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, correction)}>
         {submitLabel} <ArrowRight size={17} />
       </button>
-      <small id="save-help">{handoffBlocked ? "Saves in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
+      <small id="save-help">{issue === "loading"
+        ? handoffBlocked ? "Saves the request offline. The driver will get it if the network returns before the cutoff." : "The driver confirms after collecting the parcel."
+        : handoffBlocked ? "Saves in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
     </form>}
     {canCall && <div className={handoffBlocked ? "phone-card urgent-call" : "phone-card"}>
-      <div><Phone size={18} /><div><strong>{handoffBlocked ? `Call the driver before ${timeLabel(delivery.actBy)}` : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
+      <div><Phone size={18} /><div><strong>{issue === "loading" && update.status === "sent" ? "Call the driver to check collection"
+        : handoffBlocked ? `Call the driver before ${timeLabel(delivery.actBy)}` : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
       <button type="button" className="button secondary copy-update" onClick={async () => {
         try {
           await navigator.clipboard.writeText(instruction(delivery, update));
@@ -746,7 +762,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
         if (outcome === "Confirmed") onHandoff("phone");
         if (outcome === "No answer" || outcome === "Call unavailable") onHandoff(update.status, outcome);
       }}>
-        <option value="">Record call outcome</option><option value="Confirmed">Driver confirmed by phone</option><option>No answer</option><option value="Call unavailable">Couldn’t call</option>
+        <option value="">Record call outcome</option><option value="Confirmed">{issue === "loading" ? "Driver confirmed collection by phone" : "Driver confirmed by phone"}</option><option>No answer</option><option value="Call unavailable">Couldn’t call</option>
       </select>
     </div>}
   </section>;

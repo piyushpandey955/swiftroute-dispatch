@@ -378,10 +378,7 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
 }
 
 @media (min-width: 1024px) {
-  .guided-active { display: flex; flex-direction: column; }
   .guided-active .walkthrough { padding: 14px 18px; margin-bottom: 10px; }
-  .guided-active .overview { order: 1; margin-top: 16px; }
-  .guided-active footer { order: 2; }
   .workspace {
     grid-template-columns: minmax(0, 1fr) minmax(300px, 390px);
     gap: 14px;

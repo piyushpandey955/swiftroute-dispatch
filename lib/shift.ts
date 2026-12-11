@@ -19,6 +19,8 @@ export interface Delivery {
   gateCodeRequired?: boolean;
   loadedOnVan?: string;
   assignedVan?: string;
+  parcelNumber?: string;
+  meetingPoint?: string;
 }
 
 export interface Update {
@@ -52,7 +54,7 @@ const featured: Delivery[] = [
   { id: "SR-217", customerPhone: "+1 (202) 555-0102", city: "Sharjah", area: "Al Majaz", ...drivers[1], planned: 680, promised: 660, actBy: 564, addressLine: "Suite 203" },
   { id: "SR-308", customerPhone: "+1 (202) 555-0103", city: "Abu Dhabi", area: "Al Reem Island", ...drivers[2], planned: 750, promised: 900, actBy: 572, addressLine: "Flat 16", availableFrom: 840 },
   { id: "SR-412", customerPhone: "+1 (202) 555-0104", city: "Dubai", area: "Al Quoz", ...drivers[3], planned: 720, promised: 780, actBy: 592, addressLine: "House 32", gateCodeRequired: true },
-  { id: "SR-509", customerPhone: "+1 (202) 555-0105", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 790, actBy: 606, addressLine: "Flat 7", loadedOnVan: "Van 12", assignedVan: "Van 7" },
+  { id: "SR-509", customerPhone: "+1 (202) 555-0105", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 790, actBy: 606, addressLine: "Flat 7", loadedOnVan: "Van 12", assignedVan: "Van 7", parcelNumber: "47", meetingPoint: "the corner of Fifth Avenue Road and Warehouse Lane" },
 ];
 
 export const deliveries: Delivery[] = [
@@ -75,6 +77,10 @@ export function addressNumberLabel(delivery: Delivery) {
 
 export function deliveryLabel(delivery: Delivery) {
   return `Delivery ${delivery.id.replace(/^SR-/, "")}`;
+}
+
+export function parcelLabel(delivery: Delivery) {
+  return delivery.parcelNumber ? `Parcel ${delivery.parcelNumber}` : "The parcel";
 }
 
 export function issueLabel(delivery: Delivery, issue: Issue) {
@@ -121,6 +127,8 @@ export function validCorrection(delivery: Delivery, issue: Issue, value: string)
 
 export function followUpNeeded(delivery: Delivery, update: Update | undefined, minute: number) {
   if (update?.status === "phone" || update?.status === "acknowledged") return false;
+  // For a van transfer, the cutoff applies to sending the request. Collection happens later.
+  if (update?.issue === "loading" && update.status === "sent") return false;
   return update?.status === "follow-up" || minute >= delivery.actBy;
 }
 
@@ -130,7 +138,7 @@ export function advanceShift(shift: Shift, nextMinute: number, offline: boolean)
   for (const delivery of featured) {
     const update = updates[delivery.id];
     if (!update || (update.status !== "queued" && update.status !== "sent")) continue;
-    if (nextMinute >= delivery.actBy) {
+    if (followUpNeeded(delivery, update, nextMinute)) {
       updates[delivery.id] = { ...update, status: "follow-up" };
     } else if (update.status === "queued" && !offline) {
       updates[delivery.id] = { ...update, status: "sent", sentAt: nextMinute };
@@ -145,6 +153,10 @@ export function instruction(delivery: Delivery, update: Update) {
     return `${deliveryLabel(delivery)} goes to ${place} ${addressNumber(update.value)}. The rest of the address stays the same.`;
   }
   if (update.issue === "access") return `Use gate code ${update.value} for ${deliveryLabel(delivery).toLowerCase()}.`;
-  if (update.issue === "loading") return `${deliveryLabel(delivery)} is now on ${update.value}. Check it before leaving.`;
+  if (update.issue === "loading") {
+    const parcel = parcelLabel(delivery);
+    if (update.status === "acknowledged" || update.status === "phone") return `${parcel} is now on ${update.value}.`;
+    return `Meet ${delivery.loadedOnVan} at ${delivery.meetingPoint ?? "the agreed meeting point"}. Collect ${parcel.toLowerCase()} and load it into ${update.value}.`;
+  }
   return `Make ${deliveryLabel(delivery).toLowerCase()} at ${update.value}.`;
 }

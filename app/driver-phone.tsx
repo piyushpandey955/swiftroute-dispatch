@@ -80,6 +80,7 @@ export function DriverPhone({
             const update = updates[delivery.id];
             const received = update && (update.sentAt !== undefined || update.status === "phone");
             const confirmed = update?.status === "acknowledged" || update?.status === "phone";
+            const vanTransfer = update?.issue === "loading";
             const waitingForDispatch = !fullScreen && update?.status === "queued";
             const current = delivery.id === selectedId && delivery.id !== collapsedId;
             const detailId = `driver-details-${delivery.id}`;
@@ -101,11 +102,11 @@ export function DriverPhone({
                 <p className="driver-stop-name">{delivery.driver}</p>
                 {received && <div className="driver-message received" aria-live="polite">
                   {update.status === "sent" && <p className="driver-alert"><Bell size={17} /> New dispatch update</p>}
-                  {confirmed && <p className="driver-alert"><Check size={17} /> {update.status === "phone" ? "Confirmed by phone" : "Confirmed by driver"}</p>}
+                  {confirmed && <p className="driver-alert"><Check size={17} /> {vanTransfer ? "Parcel moved" : update.status === "phone" ? "Confirmed by phone" : "Confirmed by driver"}</p>}
                   <p>{instruction(delivery, update)}</p>
                 </div>}
                 {update?.status === "sent" && <button className="button primary driver-confirm" disabled={disabled || handoffBlocked} onClick={() => onConfirm(delivery)}>
-                  <Check size={18} /> Confirm receipt
+                  <Check size={18} /> {vanTransfer ? "Confirm parcel collected" : "Confirm receipt"}
                 </button>}
                 {update?.status === "follow-up" && !fullScreen && <small>Check with driver</small>}
                 {waitingForDispatch && <div className="driver-pending">

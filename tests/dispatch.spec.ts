@@ -69,9 +69,13 @@ test("a laptop shows the queue and phone side by side and opens details only on 
 
   const queue = page.getByRole("region", { name: "Deliveries to fix" });
   const phone = driverView(page);
-  await expect(queue).toBeInViewport({ ratio: 0.95 });
-  await expect(phone).toBeInViewport({ ratio: 0.95 });
+  const overview = page.getByRole("region", { name: "Shift overview" });
+  await expect(overview).toBeInViewport();
+  const totals = await overview.boundingBox();
+  await expect(queue).toBeInViewport({ ratio: 0.75 });
+  await expect(phone).toBeInViewport({ ratio: 0.75 });
   const [left, right] = await Promise.all([queue.boundingBox(), phone.boundingBox()]);
+  expect(totals!.y).toBeLessThan(left!.y);
   expect(left!.x + left!.width).toBeLessThan(right!.x);
   expect(Math.abs(left!.y - right!.y)).toBeLessThan(2);
 
@@ -312,8 +316,18 @@ test("distinct scheduling, gate access, and loading fixes reach the driver", asy
   await queueEntry(page, 509).click();
   const misload = deliveryCard(page, "Parcel on the wrong van");
   await expect(misload.getByText("Van 12", { exact: true })).toBeVisible();
-  await misload.getByRole("button", { name: "Confirm parcel moved" }).click();
-  await expect(driverView(page).getByText(/Delivery 509 is now on Van 7/)).toBeVisible();
+  await expect(misload.getByText(/Fifth Avenue Road and Warehouse Lane/)).toBeVisible();
+  await misload.getByRole("button", { name: "Send move request to driver" }).click();
+  const phone = driverView(page);
+  await expect(phone.getByText(/Meet Van 12 at the corner of Fifth Avenue Road and Warehouse Lane/)).toBeVisible();
+  await expect(phone.getByText(/Parcel 47 is now on Van 7/)).toHaveCount(0);
+
+  const collect = phone.getByRole("button", { name: "Confirm parcel collected" });
+  for (let i = 0; i < 6; i += 1) await page.getByRole("button", { name: "Skip 10 minutes" }).click();
+  await expect(collect).toBeEnabled();
+  await collect.click();
+  await expect(phone.getByText("Parcel moved", { exact: true })).toBeVisible();
+  await expect(phone.getByText("Parcel 47 is now on Van 7.")).toBeVisible();
 });
 
 test("an older tab cannot overwrite a correction saved in another tab", async ({ page, context }) => {
