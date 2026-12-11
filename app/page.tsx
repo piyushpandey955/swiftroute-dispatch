@@ -103,6 +103,8 @@ export default function DispatchPage() {
   const [error, setError] = useState("");
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const detailTrigger = useRef<HTMLElement | null>(null);
   const [driverId, setDriverId] = useState(example.delivery.id);
   const [driverMode, setDriverMode] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -294,6 +296,22 @@ export default function DispatchPage() {
   const activeCount = queueFor(shift, "active").length;
   const visible = queueFor(shift, queueView, city);
 
+  function openDelivery(delivery: Delivery) {
+    detailTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSelectedId(delivery.id);
+    setDriverId(delivery.id);
+    setDetailOpen(true);
+  }
+
+  function closeDelivery() {
+    setDetailOpen(false);
+    window.requestAnimationFrame(() => {
+      const trigger = detailTrigger.current;
+      const target = trigger?.isConnected ? trigger : document.getElementById("queue-title");
+      target?.focus({ preventScroll: true });
+    });
+  }
+
   async function saveCorrection(value: string, { delivery, issue } = selected) {
     if (!canEdit || deliveryView(delivery, shift) !== "active") return;
     if (!validCorrection(delivery, issue, value)) return;
@@ -306,19 +324,21 @@ export default function DispatchPage() {
     const saved = await commit(nextShift,
       handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.", delivery.id);
     if (!saved) return;
+    closeDelivery();
     setDriverId(delivery.id);
     const nextDelivery = queueFor(nextShift, "active", city)[0]?.delivery;
     if (nextDelivery) setSelectedId((id) => id === delivery.id ? nextDelivery.id : id);
   }
 
-  function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"], delivery = selected.delivery) {
+  async function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"], delivery = selected.delivery) {
     const previousUpdate = shift.updates[delivery.id];
     if (!canEdit || !previousUpdate || !["queued", "sent"].includes(previousUpdate.status)) return;
     if (shift.minute >= delivery.actBy) return;
     if (status === "acknowledged" && (handoffBlocked || previousUpdate.status !== "sent")) return;
     const update = { ...previousUpdate, status, callOutcome };
-    void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
+    const saved = await commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
       callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.", delivery.id);
+    if (saved && status === "phone" && detailOpen) closeDelivery();
   }
 
   function showReconnectPrompt(delivery: Delivery) {
@@ -353,7 +373,7 @@ export default function DispatchPage() {
   function showDriverChange() {
     setCity("All cities");
     setQueueView(deliveryView(driverDelivery, shift));
-    setSelectedId(driverDelivery.id);
+    openDelivery(driverDelivery);
     showReconnectPrompt(driverDelivery);
   }
 
@@ -388,6 +408,7 @@ export default function DispatchPage() {
     void commit(openingShift, "Demo reset.");
     setDeliveryNotice(undefined);
     setReconnectPrompt(false);
+    setDetailOpen(false);
     setSelectedId(example.delivery.id);
     setCity("All cities");
     setQueueView("active");
@@ -482,10 +503,7 @@ export default function DispatchPage() {
               {exampleDone || exampleLate
                 ? <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Restart demo shift</button>
                 : !exampleUpdate
-                  ? <button className="button primary" disabled={!canEdit} onClick={() => {
-                    setSelectedId(example.delivery.id);
-                    window.requestAnimationFrame(() => document.getElementById("correction")?.focus());
-                  }}>Enter flat number <ArrowRight size={17} /></button>
+                  ? <button className="button primary" disabled={!canEdit} onClick={() => openDelivery(example.delivery)}>Enter flat number <ArrowRight size={17} /></button>
                   : handoffBlocked
                     ? <button className="button primary" disabled={!canEdit || !cacheReady || !networkCut} onClick={() => {
                       setDriverId(example.delivery.id);
@@ -524,7 +542,7 @@ export default function DispatchPage() {
           {showNetworkCheck && <span>{networkStatus}</span>}
         </div>}
 
-        {error && <p className="error-banner" role="alert">{error}</p>}
+        {error && !detailOpen && <p className="error-banner" role="alert">{error}</p>}
         {notice && <p className="screen-reader" role="status">{notice}</p>}
         {showReconnect && <section className="delivery-notice" aria-label={`Reconnect to send ${deliveryLabel(example.delivery)}`}>
           <div role="status">
@@ -575,35 +593,53 @@ export default function DispatchPage() {
                 const update = shift.updates[delivery.id];
                 const remaining = delivery.actBy - shift.minute;
                 return <li key={delivery.id}>
-                  <button className="queue-item" aria-pressed={selectedId === delivery.id} onClick={() => {
-                    setSelectedId(delivery.id);
-                    setDriverId(delivery.id);
-                    if (window.matchMedia("(max-width: 850px)").matches) {
-                      document.getElementById("delivery-title")?.scrollIntoView({ block: "start" });
-                    }
-                  }}>
+                  <button className="queue-item" aria-haspopup="dialog" data-selected={selectedId === delivery.id} onClick={() => openDelivery(delivery)}>
                     <span className="item-main"><span className="item-id">{deliveryLabel(delivery)} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
                     <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && (remaining <= 10 || (queueView === "active" && index === 0)) ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Time passed"}</small></span>
-                    <ChevronRight size={17} className="item-chevron" />
+                    <span className="queue-item-action" aria-hidden="true"><span>Open</span><ChevronRight size={15} /></span>
                   </button>
                 </li>;
               })}
             </ul> : <p className="empty">No deliveries in this view.</p>}
           </section>}
 
-          {!driverMode && <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
-            handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />}
           <DriverPhone delivery={driverDelivery} update={driverUpdate} fullScreen={driverMode}
             handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView}
             onConfirm={() => recordHandoff("acknowledged", undefined, driverDelivery)} onOpenSavedChange={showDriverChange} />
         </div>
+        {!driverMode && detailOpen && <DeliveryDialog key={selected.delivery.id} onClose={closeDelivery}>
+          <DeliveryDetail {...selected} update={selectedUpdate} minute={shift.minute}
+            handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} error={error} />
+        </DeliveryDialog>}
         <footer><span>Fictional deliveries</span>{cacheReady && <span>Ready for offline reload</span>}</footer>
       </main>
     </>
   );
 }
 
-function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disabled, onSave, onHandoff }: {
+function DeliveryDialog({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("#correction, .detail-close")?.focus({ preventScroll: true });
+    return () => dialog.close();
+  }, []);
+
+  return <dialog ref={ref} className="delivery-dialog" aria-labelledby="delivery-title" onCancel={(event) => {
+    event.preventDefault();
+    onClose();
+  }} onClick={(event) => {
+    if (event.target === event.currentTarget) onClose();
+  }}>
+    {children}
+    <button className="detail-close" aria-label="Close delivery details" onClick={onClose}><X size={20} /></button>
+  </dialog>;
+}
+
+function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disabled, onSave, onHandoff, error }: {
   delivery: Delivery;
   issue: Issue;
   update?: Update;
@@ -612,6 +648,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
   disabled: boolean;
   onSave: (value: string) => void;
   onHandoff: (status: Handoff, outcome?: Update["callOutcome"]) => void;
+  error: string;
 }) {
   const [value, setValue] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
@@ -637,6 +674,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
   return <section className="panel detail" aria-labelledby="delivery-title">
     <div className="detail-heading"><span><Package size={16} /> {deliveryLabel(delivery)}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
     <h2 id="delivery-title">{issueLabel(delivery, issue)}</h2>
+    {error && <p className="error-banner" role="alert">{error}</p>}
     {issue === "address" && !update && <div className="issue-summary">
       <span>Customer service confirmed the flat number</span><strong className="confirmed-value">{exampleNumber}</strong>
       <p>Enter this number, then save the address for the driver.</p>

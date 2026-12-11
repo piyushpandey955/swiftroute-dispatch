@@ -10,6 +10,7 @@ function deliveryCard(page: Page, issue: string) {
 
 async function saveFlat(page: Page) {
   const address = deliveryCard(page, "Flat number missing");
+  if (!(await address.isVisible())) await page.getByRole("button", { name: /Delivery 104/ }).click();
   await address.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await address.getByRole("button", { name: "Save address" }).click();
 }
@@ -31,10 +32,11 @@ test("the guided demo opens the workspace and advances the queue without losing 
   await expect(page.getByRole("textbox", { name: "Flat number", exact: true })).toBeFocused();
   await expect(deliveryCard(page, "Flat number missing").getByText("Customer service confirmed the flat number")).toBeVisible();
   await saveFlat(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   const next = page.getByRole("button", { name: /Delivery 217/ });
   await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveCount(0);
-  await expect(next).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toHaveAttribute("data-selected", "true");
   await expect(next.getByText("14 min left")).toHaveClass("urgent-text");
   await expect(driverView(page).getByText("Delivery 104", { exact: true })).toBeVisible();
   await expect(driverView(page).getByText("Maya Rao", { exact: true })).toBeVisible();
@@ -47,11 +49,11 @@ test("the guided demo opens the workspace and advances the queue without losing 
   await guide.getByRole("button", { name: "Confirm as driver" }).click();
   await expect(guide.getByRole("heading", { name: "The driver has the right address" })).toBeVisible();
   await expect(driverView(page).getByText("Confirmed by driver")).toBeVisible();
-  await expect(next).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toHaveAttribute("data-selected", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test("a laptop shows the queue, selected delivery and phone together", async ({ page }) => {
+test("a laptop shows the queue and phone side by side and opens details only on click", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
@@ -60,18 +62,28 @@ test("a laptop shows the queue, selected delivery and phone together", async ({ 
   await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
 
   const queue = page.getByRole("region", { name: "Deliveries to fix" });
-  const detail = deliveryCard(page, "Flat number missing");
   const phone = driverView(page);
-  for (const panel of [queue, detail, phone]) {
-    await expect(panel).toBeInViewport({ ratio: 0.95 });
-  }
-  const [left, middle, right] = await Promise.all([queue.boundingBox(), detail.boundingBox(), phone.boundingBox()]);
-  expect(left).not.toBeNull();
-  expect(middle).not.toBeNull();
-  expect(right).not.toBeNull();
-  expect(left!.x + left!.width).toBeLessThan(middle!.x);
-  expect(middle!.x + middle!.width).toBeLessThan(right!.x);
+  await expect(queue).toBeInViewport({ ratio: 0.95 });
+  await expect(phone).toBeInViewport({ ratio: 0.95 });
+  const [left, right] = await Promise.all([queue.boundingBox(), phone.boundingBox()]);
+  expect(left!.x + left!.width).toBeLessThan(right!.x);
   expect(Math.abs(left!.y - right!.y)).toBeLessThan(2);
+
+  const entry = queue.getByRole("button", { name: /Delivery 104/ });
+  const dialog = page.getByRole("dialog", { name: "Flat number missing" });
+  await expect(dialog).toHaveCount(0);
+  await expect(entry.getByText("Open", { exact: true })).toBeVisible();
+  await entry.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(entry).toBeFocused();
+
+  await entry.click();
+  await saveFlat(page);
+  await expect(dialog).toHaveCount(0);
+  await expect(driverView(page).getByText(/Update saved, waiting to send/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Delivery 217/ })).toHaveAttribute("data-selected", "true");
 });
 
 test("delivery notices open the right queue and driver view", async ({ page }) => {
@@ -85,13 +97,12 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await expect(movement.getByText("Delivery 104 saved offline")).toBeVisible();
   await movement.getByRole("button", { name: "Open Waiting for driver" }).click();
   await expect(page.getByRole("button", { name: "Waiting for driver", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("data-selected", "true");
   await expect(page.getByRole("heading", { name: "Deliveries to fix" })).toBeFocused();
 
   const reconnect = page.getByRole("region", { name: "Reconnect to send Delivery 104" });
   await expect(reconnect.getByText(/send the saved flat number to the driver automatically/)).toBeVisible();
   await expect(reconnect.getByText(/Maya Rao at \+1 \(202\) 555-0147/)).toBeVisible();
-  await expect(deliveryCard(page, "Flat number missing").getByText("Maya Rao · +1 (202) 555-0147")).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await reconnect.getByRole("button", { name: "Reconnect demo network" }).click();
   await expect(reconnect).toBeHidden();
@@ -106,7 +117,7 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await expect(movement.getByText("Delivery 104 confirmed by the driver")).toBeVisible();
   await movement.getByRole("button", { name: "Open Done or needs a check" }).click();
   await expect(page.getByRole("button", { name: "Done or needs a check", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("data-selected", "true");
 });
 
 test("the phone view receives simulated updates from the desk and confirms them", async ({ page, context }) => {
@@ -168,6 +179,7 @@ test("a correction survives a real offline reload and reaches the simulated driv
   await expect(driverView(page).getByText(/Original details: Flat number not provided/)).toBeVisible();
   await driverView(page).getByRole("button", { name: "Open saved change" }).click();
   await expect(deliveryCard(page, "Flat number missing").getByText(/Delivery 104 goes to flat 4B/)).toBeVisible();
+  await page.getByRole("button", { name: "Close delivery details" }).click();
 
   await context.setOffline(false);
   await driverView(page).getByRole("button", { name: "Confirm receipt" }).click();
@@ -218,7 +230,7 @@ test("reconnecting never sends a change after its cutoff", async ({ page }) => {
   const movement = page.getByRole("region", { name: "Delivery update" });
   await expect(movement.getByText("Delivery 104 needs a check")).toBeVisible();
   await movement.getByRole("button", { name: "Open Done or needs a check" }).click();
-  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("data-selected", "true");
   await page.getByRole("button", { name: "Restore network" }).click();
   await expect(driverView(page).getByText(/Original details: Flat number not provided/)).toBeVisible();
   await expect(driverView(page).getByRole("button", { name: "Confirm receipt" })).toHaveCount(0);
@@ -263,6 +275,7 @@ test("distinct scheduling, gate access, and loading fixes reach the driver", asy
 test("an older tab cannot overwrite a correction saved in another tab", async ({ page, context }) => {
   const other = await context.newPage();
   await Promise.all([page.goto("/"), other.goto("/")]);
+  await other.getByRole("button", { name: /Delivery 104/ }).click();
   const otherAddress = deliveryCard(other, "Flat number missing");
   await otherAddress.getByRole("textbox", { name: "Flat number", exact: true }).fill("7C");
   await expect(otherAddress.getByRole("button", { name: "Save address" })).toBeEnabled();
