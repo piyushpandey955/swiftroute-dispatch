@@ -11,6 +11,7 @@ import {
   type Delivery, type Handoff, type Issue, type Shift, type Update,
 } from "../lib/shift";
 import { readShift, saveShift, ShiftChangedError } from "../lib/storage";
+import { DriverPhone } from "./driver-phone";
 
 const exceptions = deliveries
   .flatMap((delivery) => {
@@ -103,10 +104,52 @@ export default function DispatchPage() {
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
   const [driverId, setDriverId] = useState(example.delivery.id);
+  const [driverMode, setDriverMode] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [queueView, setQueueView] = useState<QueueView>("active");
   const writeInProgress = useRef(false);
+  const latestShift = useRef(openingShift);
+  const shiftChannel = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    function readView() {
+      setDriverMode(new URLSearchParams(window.location.search).get("view") === "driver");
+    }
+    readView();
+    window.addEventListener("popstate", readView);
+    return () => window.removeEventListener("popstate", readView);
+  }, []);
+
+  // Same-browser demo tabs share saved updates. Real driver devices need a server.
+  useEffect(() => {
+    if (!("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("swiftroute-shift");
+    shiftChannel.current = channel;
+    let active = true;
+    channel.onmessage = (event) => {
+      if (!driverMode && event.data !== "driver-confirmed") return;
+      void readShift().then((saved) => {
+        if (!active || !saved || saved.revision <= latestShift.current.revision) return;
+        const restored = currentShift(saved);
+        const lastUpdate = Object.values(restored.updates).at(-1);
+        if (!driverMode) {
+          const movement = describeMove(latestShift.current, restored, lastUpdate?.deliveryId ?? example.delivery.id);
+          if (movement) setDeliveryNotice(movement);
+        }
+        latestShift.current = restored;
+        setShift(restored);
+        if (driverMode) setDriverId(lastUpdate?.deliveryId ?? example.delivery.id);
+      }).catch(() => {
+        if (active) setError("Couldn’t load the latest delivery change.");
+      });
+    };
+    return () => {
+      active = false;
+      shiftChannel.current = null;
+      channel.close();
+    };
+  }, [driverMode]);
 
   useEffect(() => {
     let active = true;
@@ -127,8 +170,9 @@ export default function DispatchPage() {
 
     readShift().then((saved) => {
       if (!active) return;
-      if (saved) {
+      if (saved && saved.revision >= latestShift.current.revision) {
         const restored = currentShift(saved);
+        latestShift.current = restored;
         setShift(restored);
         const lastUpdate = Object.values(restored.updates).at(-1)?.deliveryId;
         setSelectedId(queueFor(restored, "active")[0]?.delivery.id ?? lastUpdate ?? example.delivery.id);
@@ -190,7 +234,9 @@ export default function DispatchPage() {
     try {
       const saved = { ...next, revision: shift.revision + 1 };
       await saveShift(saved, shift.revision);
+      latestShift.current = saved;
       setShift(saved);
+      shiftChannel.current?.postMessage(driverMode ? "driver-confirmed" : "dispatch-changed");
       const movement = describeMove(shift, saved, preferredId);
       if (movement) setDeliveryNotice(movement);
       setNotice(movement ? "" : message ?? "");
@@ -198,7 +244,11 @@ export default function DispatchPage() {
     } catch (saveError) {
       if (saveError instanceof ShiftChangedError) {
         const latest = await readShift().catch(() => undefined);
-        if (latest) setShift(currentShift(latest));
+        if (latest) {
+          const restored = currentShift(latest);
+          latestShift.current = restored;
+          setShift(restored);
+        }
         setError("Another tab changed the shift. Review the latest record before trying again.");
       } else {
         setError("The change could not be saved. The previous record is still available.");
@@ -208,7 +258,7 @@ export default function DispatchPage() {
       writeInProgress.current = false;
       setBusy(false);
     }
-  }, [driverId, shift]);
+  }, [driverId, driverMode, shift]);
 
   const networkCut = shift.simulatedOffline;
   const handoffBlocked = browserOffline || networkCut;
@@ -285,6 +335,19 @@ export default function DispatchPage() {
       setSelectedId(first.delivery.id);
       if (view === "waiting") showReconnectPrompt(first.delivery);
     }
+  }
+
+  function changeDriverView() {
+    const url = new URL(window.location.href);
+    if (driverMode) url.searchParams.delete("view");
+    else url.searchParams.set("view", "driver");
+    url.hash = "";
+    window.history.pushState(null, "", url);
+    setDriverMode(!driverMode);
+    window.requestAnimationFrame(() => {
+      if (driverMode) document.getElementById("driver-title")?.scrollIntoView({ block: "start" });
+      else window.scrollTo(0, 0);
+    });
   }
 
   function showDriverChange() {
@@ -366,12 +429,13 @@ export default function DispatchPage() {
 
   return (
     <>
-      <header className="topbar">
+      {!driverMode && <header className="topbar">
         <div className="brand"><span className="brand-icon"><ArrowLeftRight size={21} /></span><span>SwiftRoute<small>Logistics</small></span></div>
         <span className="shift-clock"><Clock3 size={16} /> <span>Shift time</span> <time>{timeLabel(shift.minute)}</time></span>
         <span className={handoffBlocked ? "connection offline" : "connection"}>{handoffBlocked ? <WifiOff size={16} /> : <Wifi size={16} />} {browserOffline ? "Browser offline" : networkCut ? "App offline" : "Online"}</span>
-      </header>
-      <main>
+      </header>}
+      <main className={driverMode ? "driver-mode" : undefined}>
+        {!driverMode && <>
         <div className="intro">
           <div className="problem-copy">
             <h1>The problem with SwiftRoute</h1>
@@ -492,8 +556,11 @@ export default function DispatchPage() {
           <button className="dismiss-notice" aria-label="Dismiss delivery update" onClick={() => setDeliveryNotice(undefined)}><X size={19} /></button>
         </section>}
 
-        <div className="workspace">
-          <section className="panel queue" aria-labelledby="queue-title">
+        </>}
+        {driverMode && error && <p className="error-banner" role="alert">{error}</p>}
+
+        <div className={driverMode ? "driver-only-layout" : "workspace"}>
+          {!driverMode && <section className="panel queue" aria-labelledby="queue-title">
             <div className="panel-heading"><div><h2 id="queue-title" tabIndex={-1}>Deliveries to fix</h2><p>Soonest deadlines first.</p></div>
               <label className="city-select"><MapPin size={16} /><span className="screen-reader">Filter by city</span><select value={city} onChange={(event) => showQueue(queueView, event.target.value)}><option>All cities</option>{cities.map((name) => <option key={name}>{name}</option>)}</select></label>
             </div>
@@ -522,28 +589,14 @@ export default function DispatchPage() {
                 </li>;
               })}
             </ul> : <p className="empty">No deliveries in this view.</p>}
-          </section>
+          </section>}
 
           <div className="detail-column">
-            <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
-              handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
-            <section className="panel driver" aria-labelledby="driver-title" data-new-update={deliveryNotice?.status === "sent" && deliveryNotice.delivery.id === driverId}>
-              <div className="driver-heading">
-                <span className="driver-icon"><Truck size={20} /></span><h2 id="driver-title" tabIndex={-1}>Demo driver view</h2>
-              </div>
-              <div className="driver-content">
-                <strong>{deliveryLabel(driverDelivery)} · {driverDelivery.driver}</strong>
-                <p>{driverUpdate && (driverUpdate.sentAt !== undefined || driverUpdate.status === "phone")
-                  ? instruction(driverDelivery, driverUpdate)
-                  : `Original details: ${driverDelivery.addressLine ?? `${addressNumberLabel(driverDelivery)} not provided`}. Planned for ${timeLabel(driverDelivery.planned)}.`}</p>
-                {driverUpdate?.status === "sent" && <button className="button primary" disabled={handoffBlocked || !canEdit} onClick={() => recordHandoff("acknowledged", undefined, driverDelivery)}><Check size={16} /> Confirm receipt</button>}
-                {driverUpdate?.status === "queued" && <>
-                  <p>Update saved, waiting to send. If it’s urgent, call {driverDelivery.driver} at {driverDelivery.phone}.</p>
-                  <button className="button secondary" onClick={showDriverChange}>Open saved change</button>
-                </>}
-                {driverUpdate && ["phone", "acknowledged", "follow-up"].includes(driverUpdate.status) && <small>{handoffLabels[driverUpdate.status]}</small>}
-              </div>
-            </section>
+            {!driverMode && <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
+              handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />}
+            <DriverPhone delivery={driverDelivery} update={driverUpdate} fullScreen={driverMode}
+              handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView}
+              onConfirm={() => recordHandoff("acknowledged", undefined, driverDelivery)} onOpenSavedChange={showDriverChange} />
           </div>
         </div>
         <footer><span>Fictional deliveries</span>{cacheReady && <span>Ready for offline reload</span>}</footer>

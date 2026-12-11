@@ -4,7 +4,7 @@ SwiftRoute helps dispatchers fix delivery issues before a driver makes a wasted 
 
 ## Try the workflow
 
-Choose **Start guided demo** and follow the prompts. Enter the flat number provided by customer service. Saving moves the parcel to **Waiting for driver** and opens the next delivery. The driver view stays on the parcel you just updated. Restore the connection and confirm receipt there or in the guided demo.
+Choose **Start guided demo** and follow the prompts. Enter the flat number provided by customer service. Saving moves the parcel to **Waiting for driver** and opens the next delivery. The phone preview stays on the parcel you just updated. **Open phone view** opens the driver screen without the dispatch controls. Restore the connection and confirm receipt there or in the guided demo.
 
 Use **Browse deliveries** to try the five cases: missing flat number, delayed driver, customer unavailable, missing gate code, and a parcel on the wrong van. **Demo tools** lets you cut the network or skip ten minutes to see what happens when an update arrives too late.
 
@@ -37,4 +37,4 @@ npm test
 
 ## Hosting and data
 
-The Vercel configuration serves the static output from `out`. The demo uses synthetic data and a simulated driver view. A rollout to dispatchers and drivers on separate devices would need a shared service for sending changes and receiving confirmations.
+The Vercel configuration serves the static output from `out`. The demo uses synthetic data and a simulated driver view. For the demo, a dispatch tab and a driver tab in the same browser share saved updates and confirmations. Separate devices need a shared service to send changes, deliver push notifications, and receive confirmations.

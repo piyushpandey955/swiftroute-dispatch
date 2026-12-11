@@ -36,7 +36,8 @@ test("the guided demo opens the workspace and advances the queue without losing 
   await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveCount(0);
   await expect(next).toHaveAttribute("aria-pressed", "true");
   await expect(next.getByText("14 min left")).toHaveClass("urgent-text");
-  await expect(driverView(page).getByText(/Delivery 104 · Maya Rao/)).toBeVisible();
+  await expect(driverView(page).getByText("Delivery 104", { exact: true })).toBeVisible();
+  await expect(driverView(page).getByText("Maya Rao", { exact: true })).toBeVisible();
   await expect(driverView(page).getByText(/Original details: Flat number not provided/)).toBeVisible();
 
   await page.reload();
@@ -83,6 +84,34 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await movement.getByRole("button", { name: "Open Done or needs a check" }).click();
   await expect(page.getByRole("button", { name: "Done or needs a check", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the phone view receives simulated updates from the desk and confirms them", async ({ page, context }) => {
+  await page.goto("/");
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 360, height: 800 });
+  await phone.goto("/?view=driver");
+  const driver = phone.getByRole("region", { name: "Driver phone view" });
+  await expect(driver).toBeVisible();
+  await expect(driver.getByText("Driver app")).toBeVisible();
+  await expect(phone.getByRole("heading", { name: "Deliveries to fix" })).toHaveCount(0);
+
+  await page.getByText("Demo tools", { exact: true }).click();
+  await page.getByRole("button", { name: "Cut network" }).click();
+  await saveFlat(page);
+  await expect(driver.getByText(/Original details: Flat number not provided/)).toBeVisible();
+  await expect(driver.getByText("New dispatch update")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Restore network" }).click();
+  await expect(driver.getByText("New dispatch update")).toBeVisible();
+  await expect(driver.getByText(/Delivery 104 goes to flat 4B/)).toBeVisible();
+  await driver.getByRole("button", { name: "Confirm receipt" }).click();
+  await expect(driver.getByText("Confirmed by driver")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Delivery update" }).getByText("Delivery 104 confirmed by the driver")).toBeVisible();
+
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await phone.getByRole("button", { name: "Back to dispatch" }).click();
+  await expect(phone.getByRole("heading", { name: "Deliveries to fix" })).toBeVisible();
 });
 
 test("the start button works while offline setup is still pending", async ({ page }) => {
