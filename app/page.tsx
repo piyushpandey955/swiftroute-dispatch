@@ -93,6 +93,7 @@ export default function DispatchPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice>();
+  const [reconnectPrompt, setReconnectPrompt] = useState(false);
   const [error, setError] = useState("");
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
@@ -253,17 +254,27 @@ export default function DispatchPage() {
       callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.", delivery.id);
   }
 
+  function showReconnectPrompt(delivery: Delivery) {
+    if (delivery.id !== example.delivery.id || shift.updates[delivery.id]?.status !== "queued" || !handoffBlocked) return;
+    setDeliveryNotice(undefined);
+    setReconnectPrompt(true);
+  }
+
   function showQueue(view: QueueView, filter = city) {
     setQueueView(view);
     setCity(filter);
     const first = queueFor(shift, view, filter)[0];
-    if (first) setSelectedId(first.delivery.id);
+    if (first) {
+      setSelectedId(first.delivery.id);
+      if (view === "waiting") showReconnectPrompt(first.delivery);
+    }
   }
 
   function showDriverChange() {
     setCity("All cities");
     setQueueView(deliveryView(driverDelivery, shift));
     setSelectedId(driverDelivery.id);
+    showReconnectPrompt(driverDelivery);
   }
 
   function openNoticeDestination(destination: "queue" | "driver") {
@@ -274,6 +285,7 @@ export default function DispatchPage() {
       setCity("All cities");
       setQueueView(view);
       setSelectedId(delivery.id);
+      if (view === "waiting") showReconnectPrompt(delivery);
     }
     setDeliveryNotice(undefined);
     window.requestAnimationFrame(() => {
@@ -295,6 +307,7 @@ export default function DispatchPage() {
   function resetDemo() {
     void commit(openingShift, "Demo reset.");
     setDeliveryNotice(undefined);
+    setReconnectPrompt(false);
     setSelectedId(example.delivery.id);
     setCity("All cities");
     setQueueView("active");
@@ -324,6 +337,7 @@ export default function DispatchPage() {
   }
 
   const exampleUpdate = shift.updates[example.delivery.id];
+  const showReconnect = reconnectPrompt && handoffBlocked && exampleUpdate?.status === "queued";
   const exampleDone = exampleUpdate?.status === "acknowledged" || exampleUpdate?.status === "phone";
   const exampleLate = followUpNeeded(example.delivery, exampleUpdate, shift.minute);
   const showNetworkCheck = cacheReady && (guideOpen || toolsOpen || handoffBlocked);
@@ -431,7 +445,22 @@ export default function DispatchPage() {
 
         {error && <p className="error-banner" role="alert">{error}</p>}
         {notice && <p className="screen-reader" role="status">{notice}</p>}
-        {deliveryNotice && <section className="delivery-notice" aria-label="Delivery update">
+        {showReconnect && <section className="delivery-notice" aria-label={`Reconnect to send ${deliveryLabel(example.delivery)}`}>
+          <div role="status">
+            <strong>Reconnect to send the saved update</strong>
+            <p>Reconnect before {timeLabel(example.delivery.actBy)} and SwiftRoute will send the saved flat number to the driver automatically.</p>
+            <p>While offline, the driver’s contact details stay on the delivery card. For an urgent change, call {example.delivery.driver} at {example.delivery.phone} and tell her the flat number.</p>
+            {browserOffline && <p>Reconnect your device to continue.</p>}
+          </div>
+          {networkCut && !browserOffline && <div className="delivery-notice-actions">
+            <button className="button primary" disabled={!canEdit || !cacheReady} onClick={() => {
+              setDriverId(example.delivery.id);
+              setDemoNetwork(false);
+            }}>Reconnect demo network <Wifi size={16} /></button>
+          </div>}
+          <button className="dismiss-notice" aria-label="Dismiss reconnect prompt" onClick={() => setReconnectPrompt(false)}><X size={19} /></button>
+        </section>}
+        {!showReconnect && deliveryNotice && <section className="delivery-notice" aria-label="Delivery update">
           <div role="status">
             <strong>{deliveryLabel(deliveryNotice.delivery)} {moveCopy[deliveryNotice.status].title}</strong>
             <p>{moveCopy[deliveryNotice.status].description}</p>

@@ -62,7 +62,12 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("heading", { name: "Deliveries to fix" })).toBeFocused();
 
-  await page.getByRole("button", { name: "Restore network" }).click();
+  const reconnect = page.getByRole("region", { name: "Reconnect to send Delivery 104" });
+  await expect(reconnect.getByText(/send the saved flat number to the driver automatically/)).toBeVisible();
+  await expect(reconnect.getByText(/Maya Rao at \+1 \(202\) 555-0147/)).toBeVisible();
+  await expect(deliveryCard(page, "Flat number missing").getByText("Maya Rao · +1 (202) 555-0147")).toBeVisible();
+  await reconnect.getByRole("button", { name: "Reconnect demo network" }).click();
+  await expect(reconnect).toBeHidden();
   await expect(movement.getByText("Delivery 104 sent to the demo driver")).toBeVisible();
   await movement.getByRole("button", { name: "Open driver view" }).click();
   await expect(page.getByRole("heading", { name: "Demo driver view" })).toBeFocused();
