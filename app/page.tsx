@@ -313,8 +313,8 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
     {expired && <p className="follow-up">It’s past {timeLabel(delivery.actBy)}. Check whether the driver already tried to deliver this package.</p>}
     {!update && !expired && <form onSubmit={submit} className="edit-form">
       <label htmlFor="correction">{label}</label>
-      <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type={issue === "address" ? "text" : "time"}
-        placeholder={issue === "address" ? `e.g. ${exampleNumber}` : undefined} maxLength={20} autoComplete="off"
+      <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type="text"
+        placeholder={issue === "address" ? `e.g. ${exampleNumber}` : `e.g. ${earliestTime}`} maxLength={issue === "address" ? 20 : 5} autoComplete="off"
         aria-describedby="save-help" required />
       {issue === "address" ? (
         <button className="button secondary example-button" type="button" onClick={() => setValue(exampleNumber)}>Use example {exampleNumber}</button>
