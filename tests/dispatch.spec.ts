@@ -185,6 +185,36 @@ test("the start button works while offline setup is still pending", async ({ pag
   await expect(page.getByRole("heading", { name: "The driver has the right address" })).toBeVisible();
 });
 
+test("hovering an icon keeps the pointer on the clickable control after the app loads", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const start = page.getByRole("button", { name: "Start guided demo" });
+
+  async function expectPointerAtIcon(button: ReturnType<Page["getByRole"]>) {
+    const icon = button.locator("svg").first();
+    await icon.scrollIntoViewIfNeeded();
+    const bounds = await icon.boundingBox();
+    if (!bounds) throw new Error("The control icon is missing.");
+    const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+    await page.mouse.move(point.x, point.y);
+    expect(await page.evaluate(({ x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      return hit && getComputedStyle(hit).cursor;
+    }, point)).toBe("pointer");
+  }
+
+  await expectPointerAtIcon(start);
+  await expect(page.getByText("Network check passed")).toBeVisible();
+  await expectPointerAtIcon(start);
+  const cut = page.getByRole("button", { name: "Cut network" });
+  await expectPointerAtIcon(cut);
+  await cut.click();
+  await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
+  await expectPointerAtIcon(page.getByRole("button", { name: "Restore network" }));
+  await queueEntry(page, 104).click();
+  await expectPointerAtIcon(page.getByRole("button", { name: "Close delivery details" }));
+});
+
 test("a correction survives a real offline reload and reaches the simulated driver", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.getByText("Ready for offline reload")).toBeVisible();

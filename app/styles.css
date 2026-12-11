@@ -14,13 +14,19 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.5 "Avenir Next", "Segoe UI", sans-serif; }
 button, input, select { font: inherit; }
-:is(button, a[href], summary, select, label[for], [role="button"], .city-select):not(:disabled):not([aria-disabled="true"]),
-:is(button, a[href], summary, select, label[for], [role="button"], .city-select):not(:disabled):not([aria-disabled="true"]) :is(span, svg, svg *) {
-  cursor: pointer;
+:is(button, a[href], summary, select, label[for], [role="button"], .city-select):not(:disabled):not([aria-disabled="true"]) {
+  cursor: pointer !important;
+}
+/* Keep the clickable control as the pointer target when its icon changes. */
+:is(button, a[href], summary, label[for], [role="button"], .city-select) svg {
+  pointer-events: none;
+}
+:is(button, a[href], summary, select, label[for], [role="button"], .city-select) span {
+  cursor: inherit;
 }
 button { color: inherit; }
 button:disabled, select:disabled { opacity: .55; }
-:is(button, select):disabled, :is(button, select):disabled *, [aria-disabled="true"] { cursor: not-allowed; }
+:is(button, select):disabled, [aria-disabled="true"] { cursor: not-allowed; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #2b8274; outline-offset: 3px; }
 h1, h2, p { margin: 0; }
 h1, h2, strong { font-weight: 700; }
