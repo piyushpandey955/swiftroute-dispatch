@@ -50,6 +50,30 @@ test("the guided demo opens the workspace and advances the queue without losing 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("delivery notices open the right queue and driver view", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Demo tools", { exact: true }).click();
+  await page.getByRole("button", { name: "Cut network" }).click();
+  await saveFlat(page);
+  const movement = page.getByRole("region", { name: "Delivery update" });
+  await expect(movement.getByText("Delivery 104 saved offline")).toBeVisible();
+  await movement.getByRole("button", { name: "Open Waiting for driver" }).click();
+  await expect(page.getByRole("button", { name: "Waiting for driver", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Deliveries to fix" })).toBeFocused();
+
+  await page.getByRole("button", { name: "Restore network" }).click();
+  await expect(movement.getByText("Delivery 104 sent to the demo driver")).toBeVisible();
+  await movement.getByRole("button", { name: "Open driver view" }).click();
+  await expect(page.getByRole("heading", { name: "Demo driver view" })).toBeFocused();
+  await driverView(page).getByRole("button", { name: "Confirm receipt" }).click();
+
+  await expect(movement.getByText("Delivery 104 confirmed by the driver")).toBeVisible();
+  await movement.getByRole("button", { name: "Open Done or needs a check" }).click();
+  await expect(page.getByRole("button", { name: "Done or needs a check", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("the start button works while offline setup is still pending", async ({ page }) => {
   await page.addInitScript(() => {
     navigator.serviceWorker.register = () => new Promise<ServiceWorkerRegistration>(() => {});
@@ -128,6 +152,10 @@ test("reconnecting never sends a change after its cutoff", async ({ page }) => {
   await saveFlat(page);
   await page.getByRole("button", { name: "Skip 10 minutes" }).click();
   await expect(driverView(page).getByText("Check with driver", { exact: true })).toBeVisible();
+  const movement = page.getByRole("region", { name: "Delivery update" });
+  await expect(movement.getByText("Delivery 104 needs a check")).toBeVisible();
+  await movement.getByRole("button", { name: "Open Done or needs a check" }).click();
+  await expect(page.getByRole("button", { name: /Delivery 104/ })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Restore network" }).click();
   await expect(driverView(page).getByText(/Original details: Flat number not provided/)).toBeVisible();
   await expect(driverView(page).getByRole("button", { name: "Confirm receipt" })).toHaveCount(0);

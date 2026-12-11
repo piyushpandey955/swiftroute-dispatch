@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight, ArrowRight, Check, ChevronRight, Clock3, Copy, MapPin,
-  Package, Phone, RotateCcw, Truck, Wifi, WifiOff,
+  Package, Phone, RotateCcw, Truck, Wifi, WifiOff, X,
 } from "lucide-react";
 import {
   addressNumber, addressNumberLabel, advanceShift, cities, deliveries, deliveryLabel, followUpNeeded,
@@ -37,6 +37,39 @@ function queueFor(shift: Shift, view: QueueView, city = "All cities") {
   );
 }
 
+type DeliveryNotice = {
+  delivery: Delivery;
+  view: "waiting" | "closed";
+  status: "queued" | "sent" | "confirmed" | "late";
+  otherChanges: number;
+};
+
+function describeMove(before: Shift, after: Shift, preferredId: string): DeliveryNotice | undefined {
+  const changes = exceptions.flatMap<Omit<DeliveryNotice, "otherChanges">>(({ delivery }) => {
+    const previous = deliveryView(delivery, before);
+    const view = deliveryView(delivery, after);
+    const status = after.updates[delivery.id]?.status;
+
+    if (view === "closed" && previous !== "closed") {
+      return [{ delivery, view, status: status === "phone" || status === "acknowledged" ? "confirmed" : "late" }];
+    }
+    if (view === "waiting" && (status === "queued" || status === "sent") &&
+      (previous !== "waiting" || before.updates[delivery.id]?.status !== status)) {
+      return [{ delivery, view, status }];
+    }
+    return [];
+  });
+  const move = changes.find(({ delivery }) => delivery.id === preferredId) ?? changes[0];
+  return move && { ...move, otherChanges: changes.length - 1 };
+}
+
+const moveCopy: Record<DeliveryNotice["status"], { title: string; description: string }> = {
+  queued: { title: "saved offline", description: "Find the saved change under Waiting for driver." },
+  sent: { title: "sent to the demo driver", description: "Open the driver view to check what arrived and confirm receipt." },
+  confirmed: { title: "confirmed by the driver", description: "Find this delivery under Done or needs a check." },
+  late: { title: "needs a check", description: "The deadline passed. Open Done or needs a check to review it." },
+};
+
 function currentShift(saved: Shift): Shift {
   // Keep existing corrections for the deliveries still shown in the demo.
   return { ...saved, updates: Object.fromEntries(Object.entries(saved.updates)
@@ -59,6 +92,7 @@ export default function DispatchPage() {
   const [networkCheck, setNetworkCheck] = useState<"checking" | "reached" | "blocked">("checking");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice>();
   const [error, setError] = useState("");
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
@@ -130,7 +164,7 @@ export default function DispatchPage() {
     };
   }, []);
 
-  const commit = useCallback(async (next: Shift, message?: string) => {
+  const commit = useCallback(async (next: Shift, message?: string, preferredId = driverId) => {
     if (writeInProgress.current) return;
     writeInProgress.current = true;
     setBusy(true);
@@ -139,7 +173,9 @@ export default function DispatchPage() {
       const saved = { ...next, revision: shift.revision + 1 };
       await saveShift(saved, shift.revision);
       setShift(saved);
-      setNotice(message ?? "");
+      const movement = describeMove(shift, saved, preferredId);
+      if (movement) setDeliveryNotice(movement);
+      setNotice(movement ? "" : message ?? "");
       return true;
     } catch (saveError) {
       if (saveError instanceof ShiftChangedError) {
@@ -154,7 +190,7 @@ export default function DispatchPage() {
       writeInProgress.current = false;
       setBusy(false);
     }
-  }, [shift.revision]);
+  }, [driverId, shift]);
 
   const networkCut = shift.simulatedOffline;
   const handoffBlocked = browserOffline || networkCut;
@@ -186,6 +222,7 @@ export default function DispatchPage() {
   const driverUpdate = shift.updates[driverDelivery.id];
   const completedCount = Object.values(shift.updates).filter(({ status }) => status === "acknowledged" || status === "phone").length;
   const pendingCount = queueFor(shift, "waiting").length;
+  const closedCount = queueFor(shift, "closed").length;
   const activeCount = queueFor(shift, "active").length;
   const visible = queueFor(shift, queueView, city);
 
@@ -199,7 +236,7 @@ export default function DispatchPage() {
     };
     const nextShift = { ...shift, updates: { ...shift.updates, [delivery.id]: update } };
     const saved = await commit(nextShift,
-      handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
+      handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.", delivery.id);
     if (!saved) return;
     setDriverId(delivery.id);
     const nextDelivery = queueFor(nextShift, "active", city)[0]?.delivery;
@@ -213,7 +250,7 @@ export default function DispatchPage() {
     if (status === "acknowledged" && (handoffBlocked || previousUpdate.status !== "sent")) return;
     const update = { ...previousUpdate, status, callOutcome };
     void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
-      callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.");
+      callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.", delivery.id);
   }
 
   function showQueue(view: QueueView, filter = city) {
@@ -229,6 +266,26 @@ export default function DispatchPage() {
     setSelectedId(driverDelivery.id);
   }
 
+  function openNoticeDestination(destination: "queue" | "driver") {
+    if (!deliveryNotice) return;
+    const { delivery, view } = deliveryNotice;
+    setDriverId(delivery.id);
+    if (destination === "queue") {
+      setCity("All cities");
+      setQueueView(view);
+      setSelectedId(delivery.id);
+    }
+    setDeliveryNotice(undefined);
+    window.requestAnimationFrame(() => {
+      const heading = document.getElementById(destination === "queue" ? "queue-title" : "driver-title");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start",
+      });
+    });
+  }
+
   function setDemoNetwork(cut: boolean) {
     if (!canEdit || !cacheReady) return;
     void commit({ ...advanceShift(shift, shift.minute, browserOffline || cut), simulatedOffline: cut },
@@ -237,6 +294,7 @@ export default function DispatchPage() {
 
   function resetDemo() {
     void commit(openingShift, "Demo reset.");
+    setDeliveryNotice(undefined);
     setSelectedId(example.delivery.id);
     setCity("All cities");
     setQueueView("active");
@@ -373,16 +431,30 @@ export default function DispatchPage() {
 
         {error && <p className="error-banner" role="alert">{error}</p>}
         {notice && <p className="screen-reader" role="status">{notice}</p>}
+        {deliveryNotice && <section className="delivery-notice" aria-label="Delivery update">
+          <div role="status">
+            <strong>{deliveryLabel(deliveryNotice.delivery)} {moveCopy[deliveryNotice.status].title}</strong>
+            <p>{moveCopy[deliveryNotice.status].description}</p>
+            {deliveryNotice.otherChanges > 0 && <p>{deliveryNotice.otherChanges} other {deliveryNotice.otherChanges === 1 ? "delivery changed" : "deliveries changed"}.</p>}
+          </div>
+          <div className="delivery-notice-actions">
+            {deliveryNotice.status === "sent" && <button className="button primary" onClick={() => openNoticeDestination("driver")}>Open driver view <ArrowRight size={16} /></button>}
+            <button className={deliveryNotice.status === "sent" ? "button secondary" : "button primary"} onClick={() => openNoticeDestination("queue")}>
+              {deliveryNotice.view === "waiting" ? "Open Waiting for driver" : "Open Done or needs a check"}
+            </button>
+          </div>
+          <button className="dismiss-notice" aria-label="Dismiss delivery update" onClick={() => setDeliveryNotice(undefined)}><X size={19} /></button>
+        </section>}
 
         <div className="workspace">
           <section className="panel queue" aria-labelledby="queue-title">
-            <div className="panel-heading"><div><h2 id="queue-title">Deliveries to fix</h2><p>Soonest deadlines first.</p></div>
+            <div className="panel-heading"><div><h2 id="queue-title" tabIndex={-1}>Deliveries to fix</h2><p>Soonest deadlines first.</p></div>
               <label className="city-select"><MapPin size={16} /><span className="screen-reader">Filter by city</span><select value={city} onChange={(event) => showQueue(queueView, event.target.value)}><option>All cities</option>{cities.map((name) => <option key={name}>{name}</option>)}</select></label>
             </div>
             <div className="view-options" aria-label="Queue view">
               <button aria-pressed={queueView === "active"} onClick={() => showQueue("active")}>Active</button>
-              <button aria-pressed={queueView === "waiting"} onClick={() => showQueue("waiting")}>Waiting for driver</button>
-              <button aria-pressed={queueView === "closed"} onClick={() => showQueue("closed")}>Done or needs a check</button>
+              <button aria-pressed={queueView === "waiting"} data-new-update={deliveryNotice?.view === "waiting"} onClick={() => showQueue("waiting")}>Waiting for driver <span aria-hidden="true">{pendingCount}</span></button>
+              <button aria-pressed={queueView === "closed"} data-new-update={deliveryNotice?.view === "closed"} onClick={() => showQueue("closed")}>Done or needs a check <span aria-hidden="true">{closedCount}</span></button>
             </div>
             <div className="queue-labels"><span>Delivery issue</span><span>Tell driver by</span></div>
             {visible.length ? <ul className="queue-list">
@@ -409,9 +481,9 @@ export default function DispatchPage() {
           <div className="detail-column">
             <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
               handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
-            <section className="panel driver" aria-labelledby="driver-title">
+            <section className="panel driver" aria-labelledby="driver-title" data-new-update={deliveryNotice?.status === "sent" && deliveryNotice.delivery.id === driverId}>
               <div className="driver-heading">
-                <span className="driver-icon"><Truck size={20} /></span><h2 id="driver-title">Demo driver view</h2>
+                <span className="driver-icon"><Truck size={20} /></span><h2 id="driver-title" tabIndex={-1}>Demo driver view</h2>
               </div>
               <div className="driver-content">
                 <strong>{deliveryLabel(driverDelivery)} · {driverDelivery.driver}</strong>
