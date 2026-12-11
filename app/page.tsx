@@ -1,0 +1,331 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ArrowLeftRight, ArrowRight, Check, ChevronRight, Clock3, Copy, MapPin,
+  Package, Phone, Radio, RotateCcw, Truck, Wifi, WifiOff,
+} from "lucide-react";
+import {
+  advanceShift, cities, deliveries, followUpNeeded, getIssue, instruction,
+  issueLabels, openingShift, timeLabel, validCorrection,
+  type Delivery, type Handoff, type Issue, type Shift, type Update,
+} from "../lib/shift";
+import { readShift, saveShift, ShiftChangedError } from "../lib/storage";
+
+const exceptions = deliveries
+  .flatMap((delivery) => {
+    const issue = getIssue(delivery);
+    return issue ? [{ delivery, issue }] : [];
+  })
+  .sort((a, b) => a.delivery.actBy - b.delivery.actBy);
+
+const handoffLabels: Record<Handoff, string> = {
+  queued: "Waiting to send",
+  sent: "Waiting for driver confirmation",
+  phone: "Confirmed by phone",
+  acknowledged: "Confirmed by driver",
+  "follow-up": "Check with driver",
+};
+
+function explanation(delivery: Delivery, issue: Issue) {
+  if (issue === "address") return "The delivery record is missing the unit or building number.";
+  if (issue === "window") {
+    return `The driver is due at ${timeLabel(delivery.planned)} and the promised window ends at ${timeLabel(delivery.promised)}.`;
+  }
+  return `The stop is planned for ${timeLabel(delivery.planned)}. The customer is available from ${timeLabel(delivery.availableFrom ?? delivery.planned)}.`;
+}
+
+export default function DispatchPage() {
+  const [shift, setShift] = useState(openingShift);
+  const [ready, setReady] = useState(false);
+  const [browserOffline, setBrowserOffline] = useState(false);
+  const [cacheReady, setCacheReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [city, setCity] = useState("All cities");
+  const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
+  const [showDriver, setShowDriver] = useState(false);
+  const [queueView, setQueueView] = useState<"active" | "closed">("active");
+  const writeInProgress = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    function checkConnection() {
+      setBrowserOffline(!navigator.onLine);
+    }
+
+    checkConnection();
+    window.addEventListener("online", checkConnection);
+    window.addEventListener("offline", checkConnection);
+
+    readShift().then((saved) => {
+      if (!active) return;
+      if (saved) setShift(saved);
+      setReady(true);
+    }).catch(() => {
+      if (active) setError("Storage is unavailable. Reload the page to try again.");
+    });
+
+    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
+      navigator.serviceWorker.register("/sw.js")
+        .then(() => navigator.serviceWorker.ready)
+        .then(() => { if (active) setCacheReady(true); })
+        .catch(() => {
+          if (active) setNotice("Offline reload is unavailable. Keep this tab open during an outage.");
+        });
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener("online", checkConnection);
+      window.removeEventListener("offline", checkConnection);
+    };
+  }, []);
+
+  const commit = useCallback(async (next: Shift, message?: string) => {
+    if (writeInProgress.current) return;
+    writeInProgress.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = { ...next, revision: shift.revision + 1 };
+      await saveShift(saved, shift.revision);
+      setShift(saved);
+      setNotice(message ?? "");
+    } catch (saveError) {
+      if (saveError instanceof ShiftChangedError) {
+        const latest = await readShift().catch(() => undefined);
+        if (latest) setShift(latest);
+        setError("Another tab changed the shift. Review the latest record before trying again.");
+      } else {
+        setError("The change could not be saved. The previous record is still available.");
+      }
+    } finally {
+      writeInProgress.current = false;
+      setBusy(false);
+    }
+  }, [shift.revision]);
+
+  const offline = browserOffline || shift.simulatedOffline;
+  const canEdit = ready && !busy;
+
+  useEffect(() => {
+    // Recheck queued changes after a real browser reconnect, including after a reload.
+    if (!canEdit || offline || error || !Object.values(shift.updates).some((update) => update.status === "queued")) return;
+    void commit(advanceShift(shift, shift.minute, false), "Connection restored. Check the driver handoff.");
+  }, [canEdit, commit, error, offline, shift]);
+
+  const selected = exceptions.find(({ delivery }) => delivery.id === selectedId) ?? exceptions[0];
+  const selectedUpdate = shift.updates[selected.delivery.id];
+  const completedCount = Object.values(shift.updates).filter(({ status }) => status === "acknowledged" || status === "phone").length;
+  const pendingCount = Object.values(shift.updates).filter(({ status }) => status === "queued" || status === "sent").length;
+  const activeCount = exceptions.filter(({ delivery }) => !shift.updates[delivery.id] && shift.minute < delivery.actBy).length;
+
+  const visible = exceptions.filter(({ delivery }) => {
+    if (city !== "All cities" && delivery.city !== city) return false;
+    const update = shift.updates[delivery.id];
+    const closed = update?.status === "acknowledged" || update?.status === "phone"
+      || followUpNeeded(delivery, update, shift.minute);
+    return queueView === "closed" ? closed : !closed;
+  });
+
+  function saveCorrection(value: string) {
+    const { delivery, issue } = selected;
+    if (!canEdit || selectedUpdate || followUpNeeded(delivery, undefined, shift.minute)) return;
+    if (!validCorrection(delivery, issue, value)) return;
+    const update: Update = {
+      deliveryId: delivery.id, issue, value: value.trim(), savedAt: shift.minute,
+      status: offline ? "queued" : "sent",
+      sentAt: offline ? undefined : shift.minute,
+    };
+    void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
+      offline ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
+  }
+
+  function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"]) {
+    if (!canEdit || !selectedUpdate || !["queued", "sent"].includes(selectedUpdate.status)) return;
+    if (shift.minute >= selected.delivery.actBy) return;
+    if (status === "acknowledged" && (offline || selectedUpdate.status !== "sent")) return;
+    const update = { ...selectedUpdate, status, callOutcome };
+    void commit({ ...shift, updates: { ...shift.updates, [selected.delivery.id]: update } },
+      callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.");
+  }
+
+  function showQueue(view: typeof queueView, filter = city) {
+    setQueueView(view);
+    setCity(filter);
+    const first = exceptions.find(({ delivery }) => {
+      if (filter !== "All cities" && delivery.city !== filter) return false;
+      const update = shift.updates[delivery.id];
+      const closed = update?.status === "acknowledged" || update?.status === "phone"
+        || followUpNeeded(delivery, update, shift.minute);
+      return view === "closed" ? closed : !closed;
+    });
+    if (first) setSelectedId(first.delivery.id);
+  }
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="brand"><span className="brand-icon"><ArrowLeftRight size={21} /></span><span>SwiftRoute<small>Logistics</small></span></div>
+        <span className="shift-clock"><Clock3 size={16} /> <span>Shift time</span> <time>{timeLabel(shift.minute)}</time></span>
+        <span className={offline ? "connection offline" : "connection"}>{offline ? <WifiOff size={16} /> : <Wifi size={16} />} {offline ? "Offline" : "Online"}</span>
+      </header>
+      <main>
+        <div className="intro">
+          <div><h1>Dispatch desk</h1><p>Fix delivery issues before drivers run out of time.</p></div>
+          <div className="demo-label"><span className="demo-dot" /> Demo shift <span className="demo-divider" /> Synthetic data</div>
+        </div>
+
+        <section className="overview" aria-label="Shift overview">
+          <div className="stat"><Package size={19} /><div><strong>{deliveries.length}</strong><span>Scheduled deliveries</span></div></div>
+          <div className="stat"><Clock3 size={19} /><div><strong>{activeCount}</strong><span>Need dispatch action</span></div></div>
+          <div className="stat"><Truck size={19} /><div><strong>{pendingCount}</strong><span>Waiting for driver</span></div></div>
+          <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
+        </section>
+
+        <section className={offline ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
+          <div className="demo-context"><Radio size={20} /><div><strong>{offline ? "Dispatch is offline" : "Try an outage"}</strong><p>{offline ? "Changes stay on this device. Call the driver for urgent updates." : "Go offline, save a correction, and check what the driver sees."}</p></div></div>
+          <div className="demo-buttons">
+            <button className="button secondary" disabled={!canEdit} onClick={() => {
+              const nextOffline = !shift.simulatedOffline;
+              void commit({ ...advanceShift(shift, shift.minute, browserOffline || nextOffline), simulatedOffline: nextOffline },
+                nextOffline ? "Demo connection is offline." : "Demo connection is restored.");
+            }}>{shift.simulatedOffline ? <Wifi size={16} /> : <WifiOff size={16} />}{shift.simulatedOffline ? "Restore connection" : "Simulate outage"}</button>
+            <button className="button secondary" disabled={!canEdit || shift.minute >= 1439} onClick={() => {
+              void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), offline), "Shift time moved forward 10 minutes.");
+            }}>+10 minutes</button>
+            <button className="icon-button" title="Reset demo" aria-label="Reset demo" disabled={!canEdit} onClick={() => {
+              void commit(openingShift, "Demo reset.");
+              setSelectedId(exceptions[0].delivery.id);
+              setCity("All cities");
+              setQueueView("active");
+              setShowDriver(false);
+            }}><RotateCcw size={17} /></button>
+          </div>
+        </section>
+
+        {error && <p className="error-banner" role="alert">{error}</p>}
+        {notice && <p className="screen-reader" role="status">{notice}</p>}
+
+        <div className="workspace">
+          <section className="panel queue" aria-labelledby="queue-title">
+            <div className="panel-heading"><div><h2 id="queue-title">Exception queue</h2><p>Sorted by the last time dispatch can act.</p></div>
+              <label className="city-select"><MapPin size={16} /><span className="screen-reader">Filter by city</span><select value={city} onChange={(event) => showQueue(queueView, event.target.value)}><option>All cities</option>{cities.map((name) => <option key={name}>{name}</option>)}</select></label>
+            </div>
+            <div className="view-options" aria-label="Queue view">
+              <button aria-pressed={queueView === "active"} onClick={() => showQueue("active")}>Active</button>
+              <button aria-pressed={queueView === "closed"} onClick={() => showQueue("closed")}>Confirmed and follow-up</button>
+            </div>
+            <div className="queue-labels"><span>Delivery issue</span><span>Act by</span></div>
+            {visible.length ? <ul className="queue-list">
+              {visible.map(({ delivery, issue }) => {
+                const update = shift.updates[delivery.id];
+                const remaining = delivery.actBy - shift.minute;
+                return <li key={delivery.id}>
+                  <button className="queue-item" aria-pressed={selectedId === delivery.id} onClick={() => {
+                    setSelectedId(delivery.id);
+                    if (window.matchMedia("(max-width: 850px)").matches) {
+                      document.getElementById("delivery-title")?.scrollIntoView({ block: "start" });
+                    }
+                  }}>
+                    <span className="item-main"><span className="item-id">{delivery.id} <span>{delivery.city}</span></span><strong>{issueLabels[issue]}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
+                    <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && remaining <= 10 ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Cutoff passed"}</small></span>
+                    <ChevronRight size={17} className="item-chevron" />
+                  </button>
+                </li>;
+              })}
+            </ul> : <p className="empty">No deliveries in this view.</p>}
+          </section>
+
+          <div className="detail-column">
+            <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
+              offline={offline} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
+            <section className="panel driver" aria-labelledby="driver-title">
+              <button className="driver-toggle" aria-expanded={showDriver} aria-controls="driver-content" onClick={() => setShowDriver(!showDriver)}>
+                <span className="driver-icon"><Truck size={20} /></span><span><strong id="driver-title">Driver view</strong><small>Simulated driver screen</small></span><ChevronRight size={18} className={showDriver ? "rotated" : ""} />
+              </button>
+              {showDriver && <div id="driver-content" className="driver-content">
+                <strong>{selected.delivery.id} · {selected.delivery.driver}</strong>
+                <p>{selectedUpdate && (selectedUpdate.sentAt !== undefined || selectedUpdate.status === "phone")
+                  ? instruction(selected.delivery, selectedUpdate)
+                  : `Original instructions: ${selected.delivery.unit ?? "Unit not provided"}. Planned for ${timeLabel(selected.delivery.planned)}.`}</p>
+                {selectedUpdate?.status === "sent" && <button className="button primary" disabled={offline || !canEdit} onClick={() => recordHandoff("acknowledged")}><Check size={16} /> Confirm receipt</button>}
+                {selectedUpdate?.status === "queued" && <small>Dispatch has a change that hasn’t reached the driver.</small>}
+                {selectedUpdate && ["phone", "acknowledged", "follow-up"].includes(selectedUpdate.status) && <small>{handoffLabels[selectedUpdate.status]}</small>}
+              </div>}
+            </section>
+          </div>
+        </div>
+        <footer><span>SwiftRoute Dispatch</span><span>{cacheReady ? "Ready for offline reload" : "Demo uses synthetic data"}</span></footer>
+      </main>
+    </>
+  );
+}
+
+function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, onSave, onHandoff }: {
+  delivery: Delivery;
+  issue: Issue;
+  update?: Update;
+  minute: number;
+  offline: boolean;
+  disabled: boolean;
+  onSave: (value: string) => void;
+  onHandoff: (status: Handoff, outcome?: Update["callOutcome"]) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
+  const expired = followUpNeeded(delivery, update, minute);
+  const label = issue === "address" ? "Confirmed unit or building" : "Customer-confirmed time";
+  const canCall = update && !expired && (update.status === "queued" || update.status === "sent");
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    onSave(value);
+  }
+
+  return <section className="panel detail" aria-labelledby="delivery-title">
+    <div className="detail-heading"><span><Package size={16} /> {delivery.id}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
+    <h2 id="delivery-title">{issueLabels[issue]}</h2>
+    <p className="explanation">{explanation(delivery, issue)}</p>
+    <div className="detail-facts">
+      <div><span>Assigned driver</span><strong>{delivery.driver}</strong></div>
+      <div><span>Act by</span><strong><Clock3 size={15} /> {timeLabel(delivery.actBy)}</strong></div>
+    </div>
+
+    {update && <div className="saved-info">
+      <p><strong>{handoffLabels[update.status]}</strong><small>Saved at {timeLabel(update.savedAt)}</small></p>
+      <p>{instruction(delivery, update)}</p>
+      {update.callOutcome && <small>Last call · {update.callOutcome}</small>}
+    </div>}
+    {expired && <p className="follow-up">The cutoff passed. Check whether the driver already attempted the stop before sending changes.</p>}
+    {!update && !expired && <form onSubmit={submit} className="edit-form">
+      <label htmlFor="correction">{label}</label>
+      <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type={issue === "address" ? "text" : "time"}
+        placeholder={issue === "address" ? "e.g. Unit 4B" : undefined} maxLength={65} autoComplete="off" required />
+      {issue !== "address" && <small>{issue === "availability" ? `Choose a time from ${timeLabel(delivery.availableFrom ?? delivery.planned)} to ${timeLabel(delivery.promised)}.` : `Choose ${timeLabel(delivery.planned)} or later.`}</small>}
+      <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, value)}>Save correction <ArrowRight size={17} /></button>
+    </form>}
+    {canCall && <div className={offline ? "phone-card urgent-call" : "phone-card"}>
+      <div><Phone size={18} /><div><strong>{offline ? "Call the driver before the cutoff" : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
+      <button type="button" className="button secondary copy-update" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(instruction(delivery, update));
+          setCopyStatus("Update copied.");
+        } catch {
+          setCopyStatus("Copy the update from the saved instructions above.");
+        }
+      }}><Copy size={15} /> Copy driver update</button>
+      {copyStatus && <p className="copy-status" role="status">{copyStatus}</p>}
+      <label htmlFor="call-outcome" className="screen-reader">Record call outcome</label>
+      <select id="call-outcome" value={update.callOutcome ?? ""} disabled={disabled} onChange={(event) => {
+        const outcome = event.target.value;
+        if (outcome === "Confirmed") onHandoff("phone");
+        if (outcome === "No answer" || outcome === "Call unavailable") onHandoff(update.status, outcome);
+      }}>
+        <option value="">Record call outcome</option><option value="Confirmed">Driver confirmed by phone</option><option>No answer</option><option>Call unavailable</option>
+      </select>
+    </div>}
+  </section>;
+}
