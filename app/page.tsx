@@ -6,8 +6,8 @@ import {
   Package, Phone, Radio, RotateCcw, Truck, Wifi, WifiOff,
 } from "lucide-react";
 import {
-  advanceShift, cities, deliveries, followUpNeeded, getIssue, instruction,
-  issueLabels, openingShift, timeLabel, validCorrection,
+  addressNumber, addressNumberLabel, advanceShift, cities, deliveries, followUpNeeded,
+  getIssue, instruction, issueLabel, openingShift, timeLabel, validCorrection,
   type Delivery, type Handoff, type Issue, type Shift, type Update,
 } from "../lib/shift";
 import { readShift, saveShift, ShiftChangedError } from "../lib/storage";
@@ -26,14 +26,6 @@ const handoffLabels: Record<Handoff, string> = {
   acknowledged: "Confirmed by driver",
   "follow-up": "Check with driver",
 };
-
-function explanation(delivery: Delivery, issue: Issue) {
-  if (issue === "address") return "The delivery record is missing the unit or building number.";
-  if (issue === "window") {
-    return `The driver is due at ${timeLabel(delivery.planned)} and the promised window ends at ${timeLabel(delivery.promised)}.`;
-  }
-  return `The stop is planned for ${timeLabel(delivery.planned)}. The customer is available from ${timeLabel(delivery.availableFrom ?? delivery.planned)}.`;
-}
 
 export default function DispatchPage() {
   const [shift, setShift] = useState(openingShift);
@@ -135,7 +127,7 @@ export default function DispatchPage() {
     if (!canEdit || selectedUpdate || followUpNeeded(delivery, undefined, shift.minute)) return;
     if (!validCorrection(delivery, issue, value)) return;
     const update: Update = {
-      deliveryId: delivery.id, issue, value: value.trim(), savedAt: shift.minute,
+      deliveryId: delivery.id, issue, value: issue === "address" ? addressNumber(value) : value, savedAt: shift.minute,
       status: offline ? "queued" : "sent",
       sentAt: offline ? undefined : shift.minute,
     };
@@ -174,19 +166,19 @@ export default function DispatchPage() {
       </header>
       <main>
         <div className="intro">
-          <div><h1>Dispatch desk</h1><p>Fix delivery issues before drivers run out of time.</p></div>
+          <div><h1>Dispatch desk</h1><p>See which deliveries need your help.</p></div>
           <div className="demo-label"><span className="demo-dot" /> Demo shift <span className="demo-divider" /> Synthetic data</div>
         </div>
 
         <section className="overview" aria-label="Shift overview">
           <div className="stat"><Package size={19} /><div><strong>{deliveries.length}</strong><span>Scheduled deliveries</span></div></div>
-          <div className="stat"><Clock3 size={19} /><div><strong>{activeCount}</strong><span>Need dispatch action</span></div></div>
+          <div className="stat"><Clock3 size={19} /><div><strong>{activeCount}</strong><span>Need your help</span></div></div>
           <div className="stat"><Truck size={19} /><div><strong>{pendingCount}</strong><span>Waiting for driver</span></div></div>
           <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
         </section>
 
         <section className={offline ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
-          <div className="demo-context"><Radio size={20} /><div><strong>{offline ? "Dispatch is offline" : "Try an outage"}</strong><p>{offline ? "Changes stay on this device. Call the driver for urgent updates." : "Go offline, save a correction, and check what the driver sees."}</p></div></div>
+          <div className="demo-context"><Radio size={20} /><div><strong>{offline ? "You’re offline" : "Try it with the first delivery"}</strong><p>{offline ? "Changes stay on this device. Call the driver for urgent updates." : "Enter the missing flat number. To try an outage, go offline before saving."}</p></div></div>
           <div className="demo-buttons">
             <button className="button secondary" disabled={!canEdit} onClick={() => {
               const nextOffline = !shift.simulatedOffline;
@@ -195,7 +187,7 @@ export default function DispatchPage() {
             }}>{shift.simulatedOffline ? <Wifi size={16} /> : <WifiOff size={16} />}{shift.simulatedOffline ? "Restore connection" : "Simulate outage"}</button>
             <button className="button secondary" disabled={!canEdit || shift.minute >= 1439} onClick={() => {
               void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), offline), "Shift time moved forward 10 minutes.");
-            }}>+10 minutes</button>
+            }}>Skip 10 minutes</button>
             <button className="icon-button" title="Reset demo" aria-label="Reset demo" disabled={!canEdit} onClick={() => {
               void commit(openingShift, "Demo reset.");
               setSelectedId(exceptions[0].delivery.id);
@@ -211,14 +203,14 @@ export default function DispatchPage() {
 
         <div className="workspace">
           <section className="panel queue" aria-labelledby="queue-title">
-            <div className="panel-heading"><div><h2 id="queue-title">Exception queue</h2><p>Sorted by the last time dispatch can act.</p></div>
+            <div className="panel-heading"><div><h2 id="queue-title">Deliveries to fix</h2><p>The deliveries that need help soonest are at the top.</p></div>
               <label className="city-select"><MapPin size={16} /><span className="screen-reader">Filter by city</span><select value={city} onChange={(event) => showQueue(queueView, event.target.value)}><option>All cities</option>{cities.map((name) => <option key={name}>{name}</option>)}</select></label>
             </div>
             <div className="view-options" aria-label="Queue view">
               <button aria-pressed={queueView === "active"} onClick={() => showQueue("active")}>Active</button>
-              <button aria-pressed={queueView === "closed"} onClick={() => showQueue("closed")}>Confirmed and follow-up</button>
+              <button aria-pressed={queueView === "closed"} onClick={() => showQueue("closed")}>Done or needs a check</button>
             </div>
-            <div className="queue-labels"><span>Delivery issue</span><span>Act by</span></div>
+            <div className="queue-labels"><span>Delivery issue</span><span>Tell driver by</span></div>
             {visible.length ? <ul className="queue-list">
               {visible.map(({ delivery, issue }) => {
                 const update = shift.updates[delivery.id];
@@ -230,8 +222,8 @@ export default function DispatchPage() {
                       document.getElementById("delivery-title")?.scrollIntoView({ block: "start" });
                     }
                   }}>
-                    <span className="item-main"><span className="item-id">{delivery.id} <span>{delivery.city}</span></span><strong>{issueLabels[issue]}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
-                    <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && remaining <= 10 ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Cutoff passed"}</small></span>
+                    <span className="item-main"><span className="item-id">{delivery.id} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
+                    <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && remaining <= 10 ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Time passed"}</small></span>
                     <ChevronRight size={17} className="item-chevron" />
                   </button>
                 </li>;
@@ -250,7 +242,7 @@ export default function DispatchPage() {
                 <strong>{selected.delivery.id} · {selected.delivery.driver}</strong>
                 <p>{selectedUpdate && (selectedUpdate.sentAt !== undefined || selectedUpdate.status === "phone")
                   ? instruction(selected.delivery, selectedUpdate)
-                  : `Original instructions: ${selected.delivery.unit ?? "Unit not provided"}. Planned for ${timeLabel(selected.delivery.planned)}.`}</p>
+                  : `Original details: ${selected.delivery.addressLine ?? `${addressNumberLabel(selected.delivery)} not provided`}. Planned for ${timeLabel(selected.delivery.planned)}.`}</p>
                 {selectedUpdate?.status === "sent" && <button className="button primary" disabled={offline || !canEdit} onClick={() => recordHandoff("acknowledged")}><Check size={16} /> Confirm receipt</button>}
                 {selectedUpdate?.status === "queued" && <small>Dispatch has a change that hasn’t reached the driver.</small>}
                 {selectedUpdate && ["phone", "acknowledged", "follow-up"].includes(selectedUpdate.status) && <small>{handoffLabels[selectedUpdate.status]}</small>}
@@ -277,7 +269,14 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
   const [value, setValue] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const expired = followUpNeeded(delivery, update, minute);
-  const label = issue === "address" ? "Confirmed unit or building" : "Customer-confirmed time";
+  const label = issue === "address" ? addressNumberLabel(delivery) : "New delivery time";
+  const availableFrom = delivery.availableFrom ?? delivery.planned;
+  const earliestTime = timeLabel(issue === "availability" ? availableFrom : delivery.planned);
+  const latestTime = timeLabel(delivery.promised);
+  const exampleNumber = delivery.addressType === "house" ? "32" : "4B";
+  const suggestions = issue === "availability"
+    ? Array.from(new Set([availableFrom, Math.min(availableFrom + 30, delivery.promised), delivery.promised]))
+    : [delivery.planned, Math.ceil((delivery.planned + 1) / 30) * 30].filter((time) => time < 1440);
   const canCall = update && !expired && (update.status === "queued" || update.status === "sent");
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -287,11 +286,23 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
 
   return <section className="panel detail" aria-labelledby="delivery-title">
     <div className="detail-heading"><span><Package size={16} /> {delivery.id}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
-    <h2 id="delivery-title">{issueLabels[issue]}</h2>
-    <p className="explanation">{explanation(delivery, issue)}</p>
+    <h2 id="delivery-title">{issueLabel(delivery, issue)}</h2>
+    {issue === "address" ? (
+      <p className="issue-summary">The address is missing the {label.toLowerCase()}.</p>
+    ) : (
+      <div className="issue-summary">
+        <dl className="timing">
+          <div><dt>{issue === "availability" ? "Planned delivery" : "Customer was told by"}</dt><dd>{timeLabel(issue === "availability" ? delivery.planned : delivery.promised)}</dd></div>
+          <div><dt>{issue === "availability" ? "Customer can receive it from" : "Driver expects to arrive"}</dt><dd>{timeLabel(issue === "availability" ? availableFrom : delivery.planned)}</dd></div>
+        </dl>
+        <p>{issue === "availability"
+          ? <>The customer said this on the phone. <strong>Pick a time from {earliestTime} to {latestTime}.</strong></>
+          : <>Call the customer to agree on a new time. <strong>Choose {earliestTime} or later.</strong></>}</p>
+      </div>
+    )}
     <div className="detail-facts">
       <div><span>Assigned driver</span><strong>{delivery.driver}</strong></div>
-      <div><span>Act by</span><strong><Clock3 size={15} /> {timeLabel(delivery.actBy)}</strong></div>
+      <div><span>Tell driver by</span><strong><Clock3 size={15} /> {timeLabel(delivery.actBy)}</strong></div>
     </div>
 
     {update && <div className="saved-info">
@@ -299,16 +310,30 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
       <p>{instruction(delivery, update)}</p>
       {update.callOutcome && <small>Last call · {update.callOutcome}</small>}
     </div>}
-    {expired && <p className="follow-up">The cutoff passed. Check whether the driver already attempted the stop before sending changes.</p>}
+    {expired && <p className="follow-up">It’s past {timeLabel(delivery.actBy)}. Check whether the driver already tried to deliver this package.</p>}
     {!update && !expired && <form onSubmit={submit} className="edit-form">
       <label htmlFor="correction">{label}</label>
       <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type={issue === "address" ? "text" : "time"}
-        placeholder={issue === "address" ? "e.g. Unit 4B" : undefined} maxLength={65} autoComplete="off" required />
-      {issue !== "address" && <small>{issue === "availability" ? `Choose a time from ${timeLabel(delivery.availableFrom ?? delivery.planned)} to ${timeLabel(delivery.promised)}.` : `Choose ${timeLabel(delivery.planned)} or later.`}</small>}
-      <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, value)}>Save correction <ArrowRight size={17} /></button>
+        placeholder={issue === "address" ? `e.g. ${exampleNumber}` : undefined} maxLength={20} autoComplete="off"
+        aria-describedby="save-help" required />
+      {issue === "address" ? (
+        <button className="button secondary example-button" type="button" onClick={() => setValue(exampleNumber)}>Use example {exampleNumber}</button>
+      ) : (
+        <div className="time-options" aria-label="Suggested times">
+          {suggestions.map((time) => {
+            const option = timeLabel(time);
+            return <button className="button secondary" type="button" key={time} aria-pressed={value === option}
+              onClick={() => setValue(option)}>{option}</button>;
+          })}
+        </div>
+      )}
+      <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, value)}>
+        {issue === "address" ? "Save address" : "Save new time"} <ArrowRight size={17} />
+      </button>
+      <small id="save-help">{offline ? "Saved in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
     </form>}
     {canCall && <div className={offline ? "phone-card urgent-call" : "phone-card"}>
-      <div><Phone size={18} /><div><strong>{offline ? "Call the driver before the cutoff" : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
+      <div><Phone size={18} /><div><strong>{offline ? `Call the driver before ${timeLabel(delivery.actBy)}` : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
       <button type="button" className="button secondary copy-update" onClick={async () => {
         try {
           await navigator.clipboard.writeText(instruction(delivery, update));
@@ -324,7 +349,7 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
         if (outcome === "Confirmed") onHandoff("phone");
         if (outcome === "No answer" || outcome === "Call unavailable") onHandoff(update.status, outcome);
       }}>
-        <option value="">Record call outcome</option><option value="Confirmed">Driver confirmed by phone</option><option>No answer</option><option>Call unavailable</option>
+        <option value="">Record call outcome</option><option value="Confirmed">Driver confirmed by phone</option><option>No answer</option><option value="Call unavailable">Couldn’t call</option>
       </select>
     </div>}
   </section>;
