@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight, ArrowRight, Check, ChevronRight, Clock3, Copy, MapPin,
-  Package, Phone, Radio, RotateCcw, Truck, Wifi, WifiOff,
+  Package, Pause, Phone, Play, Radio, RotateCcw, Truck, Wifi, WifiOff,
 } from "lucide-react";
 import {
   addressNumber, addressNumberLabel, advanceShift, cities, deliveries, followUpNeeded,
@@ -99,14 +99,15 @@ export default function DispatchPage() {
     }
   }, [shift.revision]);
 
-  const offline = browserOffline || shift.simulatedOffline;
+  const updatesPaused = shift.simulatedOffline;
+  const handoffBlocked = browserOffline || updatesPaused;
   const canEdit = ready && !busy;
 
   useEffect(() => {
     // Recheck queued changes after a real browser reconnect, including after a reload.
-    if (!canEdit || offline || error || !Object.values(shift.updates).some((update) => update.status === "queued")) return;
+    if (!canEdit || handoffBlocked || error || !Object.values(shift.updates).some((update) => update.status === "queued")) return;
     void commit(advanceShift(shift, shift.minute, false), "Connection restored. Check the driver handoff.");
-  }, [canEdit, commit, error, offline, shift]);
+  }, [canEdit, commit, error, handoffBlocked, shift]);
 
   const selected = exceptions.find(({ delivery }) => delivery.id === selectedId) ?? exceptions[0];
   const selectedUpdate = shift.updates[selected.delivery.id];
@@ -128,17 +129,17 @@ export default function DispatchPage() {
     if (!validCorrection(delivery, issue, value)) return;
     const update: Update = {
       deliveryId: delivery.id, issue, value: issue === "address" ? addressNumber(value) : value, savedAt: shift.minute,
-      status: offline ? "queued" : "sent",
-      sentAt: offline ? undefined : shift.minute,
+      status: handoffBlocked ? "queued" : "sent",
+      sentAt: handoffBlocked ? undefined : shift.minute,
     };
     void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
-      offline ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
+      handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
   }
 
   function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"]) {
     if (!canEdit || !selectedUpdate || !["queued", "sent"].includes(selectedUpdate.status)) return;
     if (shift.minute >= selected.delivery.actBy) return;
-    if (status === "acknowledged" && (offline || selectedUpdate.status !== "sent")) return;
+    if (status === "acknowledged" && (handoffBlocked || selectedUpdate.status !== "sent")) return;
     const update = { ...selectedUpdate, status, callOutcome };
     void commit({ ...shift, updates: { ...shift.updates, [selected.delivery.id]: update } },
       callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.");
@@ -162,7 +163,7 @@ export default function DispatchPage() {
       <header className="topbar">
         <div className="brand"><span className="brand-icon"><ArrowLeftRight size={21} /></span><span>SwiftRoute<small>Logistics</small></span></div>
         <span className="shift-clock"><Clock3 size={16} /> <span>Shift time</span> <time>{timeLabel(shift.minute)}</time></span>
-        <span className={offline ? "connection offline" : "connection"}>{offline ? <WifiOff size={16} /> : <Wifi size={16} />} {offline ? "Offline" : "Online"}</span>
+        <span className={browserOffline ? "connection offline" : "connection"}>{browserOffline ? <WifiOff size={16} /> : <Wifi size={16} />} {browserOffline ? "Browser offline" : "Browser online"}</span>
       </header>
       <main>
         <div className="intro">
@@ -177,16 +178,23 @@ export default function DispatchPage() {
           <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
         </section>
 
-        <section className={offline ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
-          <div className="demo-context"><Radio size={20} /><div><strong>{offline ? "You’re offline" : "Try it with the first delivery"}</strong><p>{offline ? "Changes stay on this device. Call the driver for urgent updates." : "Enter the missing flat number. To try an outage, go offline before saving."}</p></div></div>
+        <section className={handoffBlocked ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
+          <div className="demo-context"><Radio size={20} /><div>
+            <strong>{browserOffline ? "Your browser is offline" : updatesPaused ? "Demo driver updates paused" : "Try it with the first delivery"}</strong>
+            <p>{browserOffline
+              ? "Changes stay on this device. Call the driver for urgent updates."
+              : updatesPaused
+                ? "This only pauses the demo driver screen. You can still save changes here."
+                : "Enter the missing flat number. To see a delayed handoff, pause driver updates before saving."}</p>
+          </div></div>
           <div className="demo-buttons">
             <button className="button secondary" disabled={!canEdit} onClick={() => {
-              const nextOffline = !shift.simulatedOffline;
-              void commit({ ...advanceShift(shift, shift.minute, browserOffline || nextOffline), simulatedOffline: nextOffline },
-                nextOffline ? "Demo connection is offline." : "Demo connection is restored.");
-            }}>{shift.simulatedOffline ? <Wifi size={16} /> : <WifiOff size={16} />}{shift.simulatedOffline ? "Restore connection" : "Simulate outage"}</button>
+              const pause = !updatesPaused;
+              void commit({ ...advanceShift(shift, shift.minute, browserOffline || pause), simulatedOffline: pause },
+                pause ? "Demo driver updates paused." : "Demo pause ended.");
+            }}>{updatesPaused ? <Play size={16} /> : <Pause size={16} />}{updatesPaused ? "Resume driver updates" : "Pause driver updates"}</button>
             <button className="button secondary" disabled={!canEdit || shift.minute >= 1439} onClick={() => {
-              void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), offline), "Shift time moved forward 10 minutes.");
+              void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), handoffBlocked), "Shift time moved forward 10 minutes.");
             }}>Skip 10 minutes</button>
             <button className="icon-button" title="Reset demo" aria-label="Reset demo" disabled={!canEdit} onClick={() => {
               void commit(openingShift, "Demo reset.");
@@ -233,7 +241,7 @@ export default function DispatchPage() {
 
           <div className="detail-column">
             <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
-              offline={offline} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
+              handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
             <section className="panel driver" aria-labelledby="driver-title">
               <button className="driver-toggle" aria-expanded={showDriver} aria-controls="driver-content" onClick={() => setShowDriver(!showDriver)}>
                 <span className="driver-icon"><Truck size={20} /></span><span><strong id="driver-title">Driver view</strong><small>Simulated driver screen</small></span><ChevronRight size={18} className={showDriver ? "rotated" : ""} />
@@ -243,7 +251,7 @@ export default function DispatchPage() {
                 <p>{selectedUpdate && (selectedUpdate.sentAt !== undefined || selectedUpdate.status === "phone")
                   ? instruction(selected.delivery, selectedUpdate)
                   : `Original details: ${selected.delivery.addressLine ?? `${addressNumberLabel(selected.delivery)} not provided`}. Planned for ${timeLabel(selected.delivery.planned)}.`}</p>
-                {selectedUpdate?.status === "sent" && <button className="button primary" disabled={offline || !canEdit} onClick={() => recordHandoff("acknowledged")}><Check size={16} /> Confirm receipt</button>}
+                {selectedUpdate?.status === "sent" && <button className="button primary" disabled={handoffBlocked || !canEdit} onClick={() => recordHandoff("acknowledged")}><Check size={16} /> Confirm receipt</button>}
                 {selectedUpdate?.status === "queued" && <small>Dispatch has a change that hasn’t reached the driver.</small>}
                 {selectedUpdate && ["phone", "acknowledged", "follow-up"].includes(selectedUpdate.status) && <small>{handoffLabels[selectedUpdate.status]}</small>}
               </div>}
@@ -256,12 +264,12 @@ export default function DispatchPage() {
   );
 }
 
-function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, onSave, onHandoff }: {
+function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disabled, onSave, onHandoff }: {
   delivery: Delivery;
   issue: Issue;
   update?: Update;
   minute: number;
-  offline: boolean;
+  handoffBlocked: boolean;
   disabled: boolean;
   onSave: (value: string) => void;
   onHandoff: (status: Handoff, outcome?: Update["callOutcome"]) => void;
@@ -330,10 +338,10 @@ function DeliveryDetail({ delivery, issue, update, minute, offline, disabled, on
       <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, value)}>
         {issue === "address" ? "Save address" : "Save new time"} <ArrowRight size={17} />
       </button>
-      <small id="save-help">{offline ? "Saved in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
+      <small id="save-help">{handoffBlocked ? "Saves in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
     </form>}
-    {canCall && <div className={offline ? "phone-card urgent-call" : "phone-card"}>
-      <div><Phone size={18} /><div><strong>{offline ? `Call the driver before ${timeLabel(delivery.actBy)}` : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
+    {canCall && <div className={handoffBlocked ? "phone-card urgent-call" : "phone-card"}>
+      <div><Phone size={18} /><div><strong>{handoffBlocked ? `Call the driver before ${timeLabel(delivery.actBy)}` : "Phone fallback"}</strong><span>{delivery.driver} · {delivery.phone}</span></div></div>
       <button type="button" className="button secondary copy-update" onClick={async () => {
         try {
           await navigator.clipboard.writeText(instruction(delivery, update));

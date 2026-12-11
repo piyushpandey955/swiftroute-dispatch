@@ -158,3 +158,8 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
   .panel h2 { font-size: 20px; }
   .queue-item { padding-right: 10px; }
 }
+@media (max-width: 360px) {
+  .topbar { gap: 8px; padding-inline: 10px; }
+  .shift-clock svg { display: none; }
+  .connection { gap: 5px; padding-inline: 7px; font-size: 12px; }
+}

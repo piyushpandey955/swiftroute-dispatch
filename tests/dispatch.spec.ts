@@ -9,7 +9,8 @@ test("a correction survives a real offline reload and reaches the simulated driv
   });
 
   await context.setOffline(true);
-  await expect(page.getByText("You’re offline")).toBeVisible();
+  await expect(page.getByText("Your browser is offline")).toBeVisible();
+  await expect(page.getByText("Browser offline", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use example 4B" }).click();
   await page.getByRole("button", { name: "Save address" }).click();
   await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Waiting to send")).toBeVisible();
@@ -24,9 +25,11 @@ test("a correction survives a real offline reload and reaches the simulated driv
   await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Confirmed by driver")).toBeVisible();
 });
 
-test("dispatch can record a failed call and then confirm by phone while offline", async ({ page }) => {
+test("dispatch can confirm by phone while only the demo driver updates are paused", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Simulate outage" }).click();
+  await page.getByRole("button", { name: "Pause driver updates" }).click();
+  await expect(page.getByText("Demo driver updates paused", { exact: true })).toBeVisible();
+  await expect(page.getByText("Browser online", { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await page.getByRole("button", { name: "Save address" }).click();
   await expect(page.getByText("Maya Rao · +1 (202) 555-0147")).toBeVisible();
@@ -38,12 +41,12 @@ test("dispatch can record a failed call and then confirm by phone while offline"
 
 test("reconnecting never sends a change after its cutoff", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Simulate outage" }).click();
+  await page.getByRole("button", { name: "Pause driver updates" }).click();
   await page.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await page.getByRole("button", { name: "Save address" }).click();
   await page.getByRole("button", { name: "Skip 10 minutes" }).click();
   await expect(page.getByText(/It’s past 09:18/)).toBeVisible();
-  await page.getByRole("button", { name: "Restore connection" }).click();
+  await page.getByRole("button", { name: "Resume driver updates" }).click();
   await page.getByRole("button", { name: /driver view/i }).click();
   await expect(page.getByText(/Original details: Flat number not provided/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm receipt" })).toHaveCount(0);
@@ -79,8 +82,8 @@ test("the queue exposes all three exception types and checks confirmed times", a
 test("an older tab cannot overwrite a correction saved in another tab", async ({ page, context }) => {
   const other = await context.newPage();
   await Promise.all([page.goto("/"), other.goto("/")]);
-  await expect(page.getByRole("button", { name: "Simulate outage" })).toBeEnabled();
-  await expect(other.getByRole("button", { name: "Simulate outage" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Pause driver updates" })).toBeEnabled();
+  await expect(other.getByRole("button", { name: "Pause driver updates" })).toBeEnabled();
 
   await page.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await page.getByRole("button", { name: "Save address" }).click();

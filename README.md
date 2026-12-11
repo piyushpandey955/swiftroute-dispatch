@@ -4,11 +4,11 @@ SwiftRoute helps dispatchers fix delivery issues before a driver makes a wasted 
 
 ## Try the workflow
 
-1. Open the first delivery, SR-104, and choose **Simulate outage**.
+1. Open the first delivery, SR-104, and choose **Pause driver updates**. This pauses only the demo driver screen.
 2. Use the example flat number or enter your own, then choose **Save address**. The assigned driver and the exact change appear in the handoff.
 3. Open **Driver view**. It still shows the original instructions.
-4. Record a phone confirmation, or restore the connection and confirm receipt in the driver view.
-5. Reset and repeat. Advance the shift by ten minutes before restoring the connection to see a change move to follow-up.
+4. Record a phone confirmation, or resume driver updates and confirm receipt in the driver view.
+5. Reset and repeat. Advance the shift by ten minutes before resuming driver updates to see a change move to follow-up.
 
 ## Run locally
 
