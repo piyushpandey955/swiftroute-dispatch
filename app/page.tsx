@@ -21,6 +21,7 @@ const exceptions = deliveries
   .sort((a, b) => a.delivery.actBy - b.delivery.actBy);
 
 const example = exceptions[0];
+const driverDeliveries = exceptions.map(({ delivery }) => delivery);
 
 type QueueView = "active" | "waiting" | "closed";
 
@@ -288,8 +289,6 @@ export default function DispatchPage() {
 
   const selected = exceptions.find(({ delivery }) => delivery.id === selectedId) ?? exceptions[0];
   const selectedUpdate = shift.updates[selected.delivery.id];
-  const driverDelivery = exceptions.find(({ delivery }) => delivery.id === driverId)?.delivery ?? example.delivery;
-  const driverUpdate = shift.updates[driverDelivery.id];
   const completedCount = Object.values(shift.updates).filter(({ status }) => status === "acknowledged" || status === "phone").length;
   const pendingCount = queueFor(shift, "waiting").length;
   const closedCount = queueFor(shift, "closed").length;
@@ -370,7 +369,7 @@ export default function DispatchPage() {
     });
   }
 
-  function showDriverChange() {
+  function showDriverChange(driverDelivery: Delivery) {
     setCity("All cities");
     setQueueView(deliveryView(driverDelivery, shift));
     openDelivery(driverDelivery);
@@ -603,9 +602,9 @@ export default function DispatchPage() {
             </ul> : <p className="empty">No deliveries in this view.</p>}
           </section>}
 
-          <DriverPhone delivery={driverDelivery} update={driverUpdate} fullScreen={driverMode}
-            handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView}
-            onConfirm={() => recordHandoff("acknowledged", undefined, driverDelivery)} onOpenSavedChange={showDriverChange} />
+          <DriverPhone deliveries={driverDeliveries} selectedId={driverId} updates={shift.updates} fullScreen={driverMode}
+            handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView} onSelectDelivery={setDriverId}
+            onConfirm={(delivery) => recordHandoff("acknowledged", undefined, delivery)} onOpenSavedChange={showDriverChange} />
         </div>
         {!driverMode && detailOpen && <DeliveryDialog key={selected.delivery.id} onClose={closeDelivery}>
           <DeliveryDetail {...selected} update={selectedUpdate} minute={shift.minute}

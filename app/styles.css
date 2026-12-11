@@ -282,12 +282,66 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
   color: #ffe7da;
   font-size: 12px;
 }
-.driver-phone-body { padding: 15px; }
-.driver-stop p { color: var(--teal); font-size: 13px; font-weight: 700; }
-.driver-stop strong { display: block; font-size: 20px; letter-spacing: -.02em; }
-.driver-stop span { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+.driver-route-bar {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 6px 11px;
+  border-bottom: 1px solid var(--line);
+  background: white;
+  font-size: 13px;
+}
+.driver-route-bar strong span { margin-left: 5px; color: var(--muted); font-size: 11px; font-weight: 500; }
+.driver-inbox, .driver-stop-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+}
+.driver-inbox { min-height: 33px; color: var(--teal); font-size: 12px; font-weight: 700; }
+.driver-route-list {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  max-height: 305px;
+  margin: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  list-style: none;
+}
+.full-screen .driver-route-list { max-height: none; overflow: visible; }
+.driver-route-card {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+.driver-route-card[data-current="true"] { border-color: #9cbfb4; }
+.driver-stop-toggle {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 35px;
+  padding: 0;
+  color: var(--ink);
+  text-align: left;
+}
+.driver-stop-toggle strong, .driver-stop-toggle small { display: block; }
+.driver-stop-toggle small, .driver-original { color: var(--muted); }
+.driver-stop-end { display: flex; flex-shrink: 0; align-items: center; gap: 6px; color: var(--teal); }
+.driver-stop-toggle[aria-expanded="true"] .driver-stop-end > svg:last-child { transform: rotate(180deg); }
+.driver-new-badge { padding: 1px 6px; border-radius: 5px; background: var(--accent); color: var(--ink); font-size: 11px; font-weight: 700; }
+.driver-original, .driver-stop-name { margin-top: 5px; font-size: 12px; }
+.driver-stop-name { color: var(--teal); font-weight: 700; }
+.driver-call-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px; }
+.driver-call-link.button { min-height: 35px; min-width: 0; padding: 4px; color: var(--teal); font-size: 12px; text-decoration: none; }
+.driver-call-link:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .driver-message {
-  margin-top: 13px;
+  margin-top: 8px;
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -306,7 +360,9 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
 @media (max-width: 480px) {
   main.driver-mode { padding: 12px 12px 0; }
   .full-screen .driver-phone { border-width: 1px; border-radius: 12px; }
-  .full-screen .driver-phone-header, .full-screen .driver-phone-body { padding: 17px; }
+  .full-screen .driver-phone-header { padding: 17px; }
+  .full-screen .driver-call-link.button { min-height: 44px; }
+  .full-screen .driver-stop-toggle { min-height: 44px; }
 }
 
 
@@ -332,7 +388,7 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
   .workspace .driver-preview-bar { margin-top: 0; }
   .workspace .driver-phone { border-width: 4px; border-radius: 20px; }
   .workspace .driver-phone-header { padding: 11px 12px; }
-  .workspace .driver-phone-body { padding: 12px; }
+
 }
 
 .delivery-dialog {

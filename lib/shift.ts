@@ -9,6 +9,7 @@ export interface Delivery {
   area: string;
   driver: string;
   phone: string;
+  customerPhone?: string;
   planned: number;
   promised: number;
   actBy: number;
@@ -47,11 +48,11 @@ const drivers = [
 ];
 
 const featured: Delivery[] = [
-  { id: "SR-104", city: "Dubai", area: "Business Bay", ...drivers[0], planned: 615, promised: 660, actBy: 558, addressType: "flat" },
-  { id: "SR-217", city: "Sharjah", area: "Al Majaz", ...drivers[1], planned: 680, promised: 660, actBy: 564, addressLine: "Suite 203" },
-  { id: "SR-308", city: "Abu Dhabi", area: "Al Reem Island", ...drivers[2], planned: 750, promised: 900, actBy: 572, addressLine: "Flat 16", availableFrom: 840 },
-  { id: "SR-412", city: "Dubai", area: "Al Quoz", ...drivers[3], planned: 720, promised: 780, actBy: 592, addressLine: "House 32", gateCodeRequired: true },
-  { id: "SR-509", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 790, actBy: 606, addressLine: "Flat 7", loadedOnVan: "Van 12", assignedVan: "Van 7" },
+  { id: "SR-104", customerPhone: "+1 (202) 555-0101", city: "Dubai", area: "Business Bay", ...drivers[0], planned: 615, promised: 660, actBy: 558, addressType: "flat" },
+  { id: "SR-217", customerPhone: "+1 (202) 555-0102", city: "Sharjah", area: "Al Majaz", ...drivers[1], planned: 680, promised: 660, actBy: 564, addressLine: "Suite 203" },
+  { id: "SR-308", customerPhone: "+1 (202) 555-0103", city: "Abu Dhabi", area: "Al Reem Island", ...drivers[2], planned: 750, promised: 900, actBy: 572, addressLine: "Flat 16", availableFrom: 840 },
+  { id: "SR-412", customerPhone: "+1 (202) 555-0104", city: "Dubai", area: "Al Quoz", ...drivers[3], planned: 720, promised: 780, actBy: 592, addressLine: "House 32", gateCodeRequired: true },
+  { id: "SR-509", customerPhone: "+1 (202) 555-0105", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 790, actBy: 606, addressLine: "Flat 7", loadedOnVan: "Van 12", assignedVan: "Van 7" },
 ];
 
 export const deliveries: Delivery[] = [
