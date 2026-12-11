@@ -1,5 +1,28 @@
 import { expect, test } from "@playwright/test";
 
+test("a first-time visitor finishes the guided delivery on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const guide = page.getByRole("region", { name: "Guided demo" });
+  await expect(guide.getByRole("heading", { name: "Try a delivery in one minute" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toBeHidden();
+
+  await guide.getByRole("button", { name: "Start guided demo" }).click();
+  await expect(guide.getByRole("heading", { name: "Save the flat number offline" })).toBeVisible();
+  await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
+  await guide.getByRole("button", { name: "Save flat 4B" }).click();
+  await expect(guide.getByRole("heading", { name: "Get the change to the driver" })).toBeVisible();
+
+  await page.reload();
+  await expect(guide.getByRole("heading", { name: "Get the change to the driver" })).toBeVisible();
+  await guide.getByRole("button", { name: "Restore connection" }).click();
+  await expect(guide.getByText("The demo driver now sees flat 4B.", { exact: false })).toBeVisible();
+  await guide.getByRole("button", { name: "Confirm as driver" }).click();
+  await expect(guide.getByRole("heading", { name: "The driver has the right address" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Confirmed by driver")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
 test("a correction survives a real offline reload and reaches the simulated driver", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.getByText("Ready for offline reload")).toBeVisible();
@@ -27,6 +50,7 @@ test("a correction survives a real offline reload and reaches the simulated driv
 
 test("cutting the demo network blocks a live request and the app reloads from saved files", async ({ page }) => {
   await page.goto("/");
+  await page.getByText("Demo tools", { exact: true }).click();
   await expect(page.getByText("Network check passed")).toBeVisible();
   await page.getByRole("button", { name: "Cut network" }).click();
   await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
@@ -40,6 +64,7 @@ test("cutting the demo network blocks a live request and the app reloads from sa
   await page.getByRole("button", { name: "Save address" }).click();
   await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Waiting to send")).toBeVisible();
 
+  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Restore network" }).click();
   await expect(page.getByText("Network check passed")).toBeVisible();
   await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Waiting for driver confirmation")).toBeVisible();
@@ -47,6 +72,7 @@ test("cutting the demo network blocks a live request and the app reloads from sa
 
 test("dispatch can confirm by phone while the demo network is cut", async ({ page }) => {
   await page.goto("/");
+  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await expect(page.getByText("Network cut for this demo", { exact: true })).toBeVisible();
   await expect(page.getByText("App offline", { exact: true })).toBeVisible();
@@ -61,6 +87,7 @@ test("dispatch can confirm by phone while the demo network is cut", async ({ pag
 
 test("reconnecting never sends a change after its cutoff", async ({ page }) => {
   await page.goto("/");
+  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await page.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await page.getByRole("button", { name: "Save address" }).click();
@@ -102,8 +129,8 @@ test("the queue exposes all three exception types and checks confirmed times", a
 test("an older tab cannot overwrite a correction saved in another tab", async ({ page, context }) => {
   const other = await context.newPage();
   await Promise.all([page.goto("/"), other.goto("/")]);
-  await expect(page.getByRole("button", { name: "Cut network" })).toBeEnabled();
-  await expect(other.getByRole("button", { name: "Cut network" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Start guided demo" })).toBeEnabled();
+  await expect(other.getByRole("button", { name: "Start guided demo" })).toBeEnabled();
 
   await page.getByRole("textbox", { name: "Flat number", exact: true }).fill("4B");
   await page.getByRole("button", { name: "Save address" }).click();

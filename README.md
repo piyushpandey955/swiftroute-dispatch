@@ -4,11 +4,9 @@ SwiftRoute helps dispatchers fix delivery issues before a driver makes a wasted 
 
 ## Try the workflow
 
-1. Open the first delivery, SR-104, and choose **Cut network**. The app blocks its network requests and uses files it has already saved.
-2. Use the example flat number or enter your own, then choose **Save address**. The assigned driver and the exact change appear in the handoff.
-3. Open **Driver view**. It still shows the original instructions.
-4. Record a phone confirmation, or restore the network and confirm receipt in the driver view.
-5. Reset and repeat. Advance the shift by ten minutes before restoring the network to see a change move to follow-up.
+Choose **Start guided demo** and follow the prompts. You’ll save a flat number with the network cut, restore the connection, and confirm that the driver received the new address.
+
+Use **Browse deliveries** to explore the dispatch desk. **Demo tools** lets you cut the network or skip ten minutes to see what happens when an update arrives too late.
 
 ## Run locally
 

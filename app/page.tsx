@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight, ArrowRight, Check, ChevronRight, Clock3, Copy, MapPin,
-  Package, Phone, Radio, RotateCcw, Truck, Wifi, WifiOff,
+  Package, Phone, RotateCcw, Truck, Wifi, WifiOff,
 } from "lucide-react";
 import {
   addressNumber, addressNumberLabel, advanceShift, cities, deliveries, followUpNeeded,
@@ -18,6 +18,8 @@ const exceptions = deliveries
     return issue ? [{ delivery, issue }] : [];
   })
   .sort((a, b) => a.delivery.actBy - b.delivery.actBy);
+
+const example = exceptions[0];
 
 const handoffLabels: Record<Handoff, string> = {
   queued: "Waiting to send",
@@ -39,6 +41,8 @@ export default function DispatchPage() {
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
   const [showDriver, setShowDriver] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [queueView, setQueueView] = useState<"active" | "closed">("active");
   const writeInProgress = useRef(false);
 
@@ -49,6 +53,11 @@ export default function DispatchPage() {
     }
 
     checkConnection();
+    try {
+      setGuideOpen(sessionStorage.getItem("swift-guide") === "open");
+    } catch {
+      // The guide still works in this view if browser storage is limited.
+    }
     window.addEventListener("online", checkConnection);
     window.addEventListener("offline", checkConnection);
 
@@ -153,9 +162,8 @@ export default function DispatchPage() {
     return queueView === "closed" ? closed : !closed;
   });
 
-  function saveCorrection(value: string) {
-    const { delivery, issue } = selected;
-    if (!canEdit || selectedUpdate || followUpNeeded(delivery, undefined, shift.minute)) return;
+  function saveCorrection(value: string, { delivery, issue } = selected) {
+    if (!canEdit || shift.updates[delivery.id] || followUpNeeded(delivery, undefined, shift.minute)) return;
     if (!validCorrection(delivery, issue, value)) return;
     const update: Update = {
       deliveryId: delivery.id, issue, value: issue === "address" ? addressNumber(value) : value, savedAt: shift.minute,
@@ -166,12 +174,13 @@ export default function DispatchPage() {
       handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
   }
 
-  function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"]) {
-    if (!canEdit || !selectedUpdate || !["queued", "sent"].includes(selectedUpdate.status)) return;
-    if (shift.minute >= selected.delivery.actBy) return;
-    if (status === "acknowledged" && (handoffBlocked || selectedUpdate.status !== "sent")) return;
-    const update = { ...selectedUpdate, status, callOutcome };
-    void commit({ ...shift, updates: { ...shift.updates, [selected.delivery.id]: update } },
+  function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"], delivery = selected.delivery) {
+    const previousUpdate = shift.updates[delivery.id];
+    if (!canEdit || !previousUpdate || !["queued", "sent"].includes(previousUpdate.status)) return;
+    if (shift.minute >= delivery.actBy) return;
+    if (status === "acknowledged" && (handoffBlocked || previousUpdate.status !== "sent")) return;
+    const update = { ...previousUpdate, status, callOutcome };
+    void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
       callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.");
   }
 
@@ -188,6 +197,45 @@ export default function DispatchPage() {
     if (first) setSelectedId(first.delivery.id);
   }
 
+  function setDemoNetwork(cut: boolean) {
+    if (!canEdit || !cacheReady) return;
+    void commit({ ...advanceShift(shift, shift.minute, browserOffline || cut), simulatedOffline: cut },
+      cut ? "Network cut for this demo." : "Demo network restored.");
+  }
+
+  function resetDemo() {
+    void commit(openingShift, "Demo reset.");
+    setSelectedId(example.delivery.id);
+    setCity("All cities");
+    setQueueView("active");
+    setShowDriver(false);
+  }
+
+  function startGuide() {
+    setGuideOpen(true);
+    try {
+      sessionStorage.setItem("swift-guide", "open");
+    } catch {
+      // A refresh may return to the welcome screen, but saved updates are kept separately.
+    }
+    setSelectedId(example.delivery.id);
+    setCity("All cities");
+    setQueueView("active");
+    if (!handoffBlocked && !shift.updates[example.delivery.id] && shift.minute < example.delivery.actBy) {
+      setDemoNetwork(true);
+    }
+  }
+
+  const exampleUpdate = shift.updates[example.delivery.id];
+  const exampleDone = exampleUpdate?.status === "acknowledged" || exampleUpdate?.status === "phone";
+  const exampleLate = followUpNeeded(example.delivery, exampleUpdate, shift.minute);
+  const showNetworkCheck = cacheReady && (guideOpen || toolsOpen || handoffBlocked);
+  const networkStatus = networkCheck === "checking"
+    ? "Checking the network"
+    : networkCheck === "reached"
+      ? "Network check passed"
+      : "Network check failed. Using saved data.";
+
   return (
     <>
       <header className="topbar">
@@ -197,9 +245,62 @@ export default function DispatchPage() {
       </header>
       <main>
         <div className="intro">
-          <div><h1>Dispatch desk</h1><p>See which deliveries need your help.</p></div>
+          <div><h1>Dispatch desk</h1><p>Fix delivery problems before they cost the driver a second trip.</p></div>
           <div className="demo-label"><span className="demo-dot" /> Demo shift <span className="demo-divider" /> Synthetic data</div>
         </div>
+
+        <section className="walkthrough" aria-label="Guided demo">
+          {!guideOpen ? <>
+            <div className="walkthrough-copy">
+              <h2>Try a delivery in one minute</h2>
+              <p>A flat number is missing. You’re the dispatcher. Save the address while the network is down, then get it to the driver before she leaves.</p>
+            </div>
+            <div className="walkthrough-actions">
+              <button className="button primary" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={17} /></button>
+              <a href="#queue-title">Browse deliveries</a>
+            </div>
+          </> : <>
+            <div className="walkthrough-copy" aria-live="polite">
+              <p className="walkthrough-step">{exampleDone ? "Demo complete" : `${example.delivery.id} · Tell the driver by ${timeLabel(example.delivery.actBy)}`}</p>
+              {exampleDone ? <>
+                <h2>The driver has the right address</h2>
+                <p>The driver confirmed flat {exampleUpdate.value} before leaving. Now she can go straight to the right flat.</p>
+              </> : exampleLate ? <>
+                <h2>The driver may have left</h2>
+                <p>Check with the driver before sending a change that may be too late.</p>
+              </> : !exampleUpdate && !handoffBlocked ? <>
+                <h2>Cut the network</h2>
+                <p>Start with a missing flat number. You’ll save it while the app is offline.</p>
+              </> : !exampleUpdate ? <>
+                <h2>Save the flat number offline</h2>
+                <p>The customer says it’s flat 4B. Save it on this device while the app is offline.</p>
+              </> : handoffBlocked ? <>
+                <h2>Get the change to the driver</h2>
+                <p>Flat {exampleUpdate.value} is saved. The driver still has the old address until the connection returns.</p>
+              </> : <>
+                <h2>Check what the driver received</h2>
+                <p>The demo driver now sees flat {exampleUpdate.value}. Confirm it as the driver to finish.</p>
+              </>}
+            </div>
+            <div className="walkthrough-actions">
+              {exampleDone || exampleLate
+                ? <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Restart demo shift</button>
+                : !exampleUpdate && !handoffBlocked
+                  ? <button className="button primary" disabled={!canEdit || !cacheReady} onClick={() => setDemoNetwork(true)}>Cut network <WifiOff size={16} /></button>
+                  : !exampleUpdate
+                    ? <button className="button primary" disabled={!canEdit} onClick={() => saveCorrection("4B", example)}>Save flat 4B <ArrowRight size={17} /></button>
+                    : handoffBlocked
+                      ? <button className="button primary" disabled={!canEdit || !cacheReady || !networkCut} onClick={() => {
+                        setSelectedId(example.delivery.id);
+                        setShowDriver(true);
+                        setDemoNetwork(false);
+                      }}>Restore connection <Wifi size={16} /></button>
+                      : <button className="button primary" disabled={!canEdit || exampleUpdate.status !== "sent"} onClick={() => recordHandoff("acknowledged", undefined, example.delivery)}>Confirm as driver <Check size={16} /></button>}
+              {browserOffline && exampleUpdate?.status === "queued" && !networkCut && <small>Reconnect your browser to continue.</small>}
+              {exampleDone && <a href="#queue-title">Browse deliveries</a>}
+            </div>
+          </>}
+        </section>
 
         <section className="overview" aria-label="Shift overview">
           <div className="stat"><Package size={19} /><div><strong>{deliveries.length}</strong><span>Scheduled deliveries</span></div></div>
@@ -208,36 +309,22 @@ export default function DispatchPage() {
           <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
         </section>
 
-        <section className={handoffBlocked ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
-          <div className="demo-context"><Radio size={20} /><div>
-            <strong>{browserOffline ? "Your browser is offline" : networkCut ? "Network cut for this demo" : "Try it with the first delivery"}</strong>
-            <p>{browserOffline || networkCut
-              ? "You can still open deliveries and save changes. Call the driver for urgent updates."
-              : "Cut the network, then try saving a delivery change."}</p>
-            {cacheReady && <p className="network-check" role="status">{networkCheck === "checking"
-              ? "Checking the network"
-              : networkCheck === "reached"
-                ? "Network check passed"
-                : "Network check failed. Using saved data."}</p>}
-          </div></div>
+        <details className="demo-tools" onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
+          <summary>Demo tools</summary>
           <div className="demo-buttons">
-            <button className="button secondary" disabled={!canEdit || !cacheReady} onClick={() => {
-              const cut = !networkCut;
-              void commit({ ...advanceShift(shift, shift.minute, browserOffline || cut), simulatedOffline: cut },
-                cut ? "Network cut for this demo." : "Demo network restored.");
-            }}>{networkCut ? <Wifi size={16} /> : <WifiOff size={16} />}{networkCut ? "Restore network" : "Cut network"}</button>
+            <button className="button secondary" disabled={!canEdit || !cacheReady} onClick={() => setDemoNetwork(!networkCut)}>
+              {networkCut ? <Wifi size={16} /> : <WifiOff size={16} />}{networkCut ? "Restore network" : "Cut network"}
+            </button>
             <button className="button secondary" disabled={!canEdit || shift.minute >= 1439} onClick={() => {
               void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), handoffBlocked), "Shift time moved forward 10 minutes.");
             }}>Skip 10 minutes</button>
-            <button className="icon-button" title="Reset demo" aria-label="Reset demo" disabled={!canEdit} onClick={() => {
-              void commit(openingShift, "Demo reset.");
-              setSelectedId(exceptions[0].delivery.id);
-              setCity("All cities");
-              setQueueView("active");
-              setShowDriver(false);
-            }}><RotateCcw size={17} /></button>
+            <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Reset demo shift</button>
           </div>
-        </section>
+        </details>
+        {(handoffBlocked || showNetworkCheck) && <div className={handoffBlocked ? "network-status is-offline" : "network-status"} role="status">
+          {handoffBlocked && <strong>{browserOffline ? "Your browser is offline" : "Network cut for this demo"}</strong>}
+          {showNetworkCheck && <span>{networkStatus}</span>}
+        </div>}
 
         {error && <p className="error-banner" role="alert">{error}</p>}
         {notice && <p className="screen-reader" role="status">{notice}</p>}
