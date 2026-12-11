@@ -54,6 +54,8 @@ main { max-width: 1376px; margin: auto; padding: 34px 32px 0; }
 .demo-context svg { color: var(--teal); }
 .is-offline .demo-context svg { color: var(--warning); }
 .demo-context p { font-size: 13px; }
+.demo-context .network-check { margin-top: 3px; font-size: 12px; }
+.is-offline .network-check { color: var(--warning); font-weight: 700; }
 .button, .icon-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 38px; padding: 7px 13px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; font-weight: 700; }
 .button.secondary, .icon-button { background: white; border-color: #cfdddf; }
 .button.secondary:hover, .icon-button:hover { background: #f9fbfb; }

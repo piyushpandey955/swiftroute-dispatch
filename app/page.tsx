@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight, ArrowRight, Check, ChevronRight, Clock3, Copy, MapPin,
-  Package, Pause, Phone, Play, Radio, RotateCcw, Truck, Wifi, WifiOff,
+  Package, Phone, Radio, RotateCcw, Truck, Wifi, WifiOff,
 } from "lucide-react";
 import {
   addressNumber, addressNumberLabel, advanceShift, cities, deliveries, followUpNeeded,
@@ -32,6 +32,7 @@ export default function DispatchPage() {
   const [ready, setReady] = useState(false);
   const [browserOffline, setBrowserOffline] = useState(false);
   const [cacheReady, setCacheReady] = useState(false);
+  const [networkCheck, setNetworkCheck] = useState<"checking" | "reached" | "blocked">("checking");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -59,17 +60,32 @@ export default function DispatchPage() {
       if (active) setError("Storage is unavailable. Reload the page to try again.");
     });
 
-    if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js")
-        .then(() => navigator.serviceWorker.ready)
-        .then(() => { if (active) setCacheReady(true); })
-        .catch(() => {
-          if (active) setNotice("Offline reload is unavailable. Keep this tab open during an outage.");
-        });
+    const worker = "serviceWorker" in navigator ? navigator.serviceWorker : undefined;
+    let channel: MessageChannel | undefined;
+
+    function checkWorker() {
+      channel?.port1.close();
+      if (!active || !worker?.controller) return;
+      // An older worker can still control this tab while a new version is waiting.
+      channel = new MessageChannel();
+      channel.port1.onmessage = (event) => {
+        if (active && event.data === true) setCacheReady(true);
+        channel?.port1.close();
+      };
+      worker.controller.postMessage("swift-network-test", [channel.port2]);
+    }
+
+    if (worker && process.env.NODE_ENV === "production") {
+      worker.addEventListener("controllerchange", checkWorker);
+      void worker.register("/sw.js").then(checkWorker).catch(() => {
+        if (active) setNotice("Offline reload is unavailable. Keep this tab open during an outage.");
+      });
     }
 
     return () => {
       active = false;
+      channel?.port1.close();
+      worker?.removeEventListener("controllerchange", checkWorker);
       window.removeEventListener("online", checkConnection);
       window.removeEventListener("offline", checkConnection);
     };
@@ -99,9 +115,23 @@ export default function DispatchPage() {
     }
   }, [shift.revision]);
 
-  const updatesPaused = shift.simulatedOffline;
-  const handoffBlocked = browserOffline || updatesPaused;
+  const networkCut = shift.simulatedOffline;
+  const handoffBlocked = browserOffline || networkCut;
   const canEdit = ready && !busy;
+
+  useEffect(() => {
+    if (!cacheReady || !ready) return;
+    const controller = new AbortController();
+    setNetworkCheck("checking");
+    fetch("/network-check.json", { cache: "no-store", signal: controller.signal })
+      .then((response) => {
+        if (!controller.signal.aborted) setNetworkCheck(response.ok ? "reached" : "blocked");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setNetworkCheck("blocked");
+      });
+    return () => controller.abort();
+  }, [browserOffline, cacheReady, networkCut, ready]);
 
   useEffect(() => {
     // Recheck queued changes after a real browser reconnect, including after a reload.
@@ -163,7 +193,7 @@ export default function DispatchPage() {
       <header className="topbar">
         <div className="brand"><span className="brand-icon"><ArrowLeftRight size={21} /></span><span>SwiftRoute<small>Logistics</small></span></div>
         <span className="shift-clock"><Clock3 size={16} /> <span>Shift time</span> <time>{timeLabel(shift.minute)}</time></span>
-        <span className={browserOffline ? "connection offline" : "connection"}>{browserOffline ? <WifiOff size={16} /> : <Wifi size={16} />} {browserOffline ? "Browser offline" : "Browser online"}</span>
+        <span className={handoffBlocked ? "connection offline" : "connection"}>{handoffBlocked ? <WifiOff size={16} /> : <Wifi size={16} />} {browserOffline ? "Browser offline" : networkCut ? "App offline" : "Online"}</span>
       </header>
       <main>
         <div className="intro">
@@ -180,19 +210,22 @@ export default function DispatchPage() {
 
         <section className={handoffBlocked ? "demo-controls is-offline" : "demo-controls"} aria-label="Demo controls">
           <div className="demo-context"><Radio size={20} /><div>
-            <strong>{browserOffline ? "Your browser is offline" : updatesPaused ? "Demo driver updates paused" : "Try it with the first delivery"}</strong>
-            <p>{browserOffline
-              ? "Changes stay on this device. Call the driver for urgent updates."
-              : updatesPaused
-                ? "This only pauses the demo driver screen. You can still save changes here."
-                : "Enter the missing flat number. To see a delayed handoff, pause driver updates before saving."}</p>
+            <strong>{browserOffline ? "Your browser is offline" : networkCut ? "Network cut for this demo" : "Try it with the first delivery"}</strong>
+            <p>{browserOffline || networkCut
+              ? "You can still open deliveries and save changes. Call the driver for urgent updates."
+              : "Cut the network, then try saving a delivery change."}</p>
+            {cacheReady && <p className="network-check" role="status">{networkCheck === "checking"
+              ? "Checking the network"
+              : networkCheck === "reached"
+                ? "Network check passed"
+                : "Network check failed. Using saved data."}</p>}
           </div></div>
           <div className="demo-buttons">
-            <button className="button secondary" disabled={!canEdit} onClick={() => {
-              const pause = !updatesPaused;
-              void commit({ ...advanceShift(shift, shift.minute, browserOffline || pause), simulatedOffline: pause },
-                pause ? "Demo driver updates paused." : "Demo pause ended.");
-            }}>{updatesPaused ? <Play size={16} /> : <Pause size={16} />}{updatesPaused ? "Resume driver updates" : "Pause driver updates"}</button>
+            <button className="button secondary" disabled={!canEdit || !cacheReady} onClick={() => {
+              const cut = !networkCut;
+              void commit({ ...advanceShift(shift, shift.minute, browserOffline || cut), simulatedOffline: cut },
+                cut ? "Network cut for this demo." : "Demo network restored.");
+            }}>{networkCut ? <Wifi size={16} /> : <WifiOff size={16} />}{networkCut ? "Restore network" : "Cut network"}</button>
             <button className="button secondary" disabled={!canEdit || shift.minute >= 1439} onClick={() => {
               void commit(advanceShift(shift, Math.min(shift.minute + 10, 1439), handoffBlocked), "Shift time moved forward 10 minutes.");
             }}>Skip 10 minutes</button>
