@@ -25,7 +25,9 @@ test("the guided demo opens the workspace and advances the queue without losing 
   const guide = page.getByRole("region", { name: "Guided demo" });
   await expect(page.getByRole("heading", { level: 1, name: "The problem with SwiftRoute" })).toBeVisible();
   await expect(guide.getByRole("heading", { name: "Solution: Dispatch Desk" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cut network" })).toBeVisible();
+  await expect(page.getByText("Network check passed")).toBeVisible();
 
   await expect(page.getByText("Ready for offline reload")).toBeVisible();
   await guide.getByRole("button", { name: "Start guided demo" }).click();
@@ -94,7 +96,6 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await saveFlat(page);
   const movement = page.getByRole("region", { name: "Delivery update" });
@@ -132,6 +133,7 @@ test("the phone view receives simulated updates from the desk and confirms them"
   const driver = phone.getByRole("region", { name: "Driver phone view" });
   await expect(driver).toBeVisible();
   await expect(driver.getByText("Driver app")).toBeVisible();
+  await expect(driver.getByText("Online", {exact: true})).toBeVisible();
   const stops = driver.getByRole("list", { name: "Driver deliveries" }).getByRole("listitem");
   await expect(stops).toHaveCount(5);
   for (const [index, stop] of (await stops.all()).entries()) {
@@ -145,11 +147,11 @@ test("the phone view receives simulated updates from the desk and confirms them"
   }
   await expect(phone.getByRole("heading", { name: "Deliveries to fix" })).toHaveCount(0);
 
-  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await saveFlat(page);
   await expect(driver.getByText(/Original details: Flat number not provided/)).toBeVisible();
   await expect(driver.getByText("New dispatch update")).toHaveCount(0);
+  await expect(driver.getByText("Offline", {exact: true})).toBeVisible();
 
   await page.getByRole("button", { name: "Restore network" }).click();
   await expect(driver.getByText("New dispatch update")).toBeVisible();
@@ -174,7 +176,7 @@ test("the start button works while offline setup is still pending", async ({ pag
   await expect(start).toHaveCSS("opacity", "1");
   await expect(start).toHaveCSS("cursor", "pointer");
   await expect(page.getByRole("link", { name: "Browse deliveries" })).toHaveCSS("cursor", "pointer");
-  await expect(page.getByText("Demo tools", { exact: true })).toHaveCSS("cursor", "pointer");
+  await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toHaveCSS("cursor", "pointer");
   await expect(page.getByRole("combobox", { name: "Filter by city" })).toHaveCSS("cursor", "pointer");
   await start.click();
   await expect(page.getByRole("heading", { name: "Fix the missing flat number" })).toBeVisible();
@@ -204,7 +206,6 @@ test("a correction survives a real offline reload and reaches the simulated driv
 
 test("cutting the demo network blocks a live request and the app reloads from saved files", async ({ page }) => {
   await page.goto("/");
-  await page.getByText("Demo tools", { exact: true }).click();
   await expect(page.getByText("Network check passed")).toBeVisible();
   await page.getByRole("button", { name: "Cut network" }).click();
   await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
@@ -215,7 +216,6 @@ test("cutting the demo network blocks a live request and the app reloads from sa
   await expect(page.getByText("Network cut for this demo", { exact: true })).toBeVisible();
   await saveFlat(page);
   await expect(driverView(page).getByText(/Update saved, waiting to send/)).toBeVisible();
-  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Restore network" }).click();
   await expect(page.getByText("Network check passed")).toBeVisible();
   await expect(driverView(page).getByRole("button", { name: "Confirm receipt" })).toBeVisible();
@@ -223,7 +223,6 @@ test("cutting the demo network blocks a live request and the app reloads from sa
 
 test("dispatch can confirm by phone while the demo network is cut", async ({ page }) => {
   await page.goto("/");
-  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await expect(page.getByText("App offline", { exact: true })).toBeVisible();
   await saveFlat(page);
@@ -238,7 +237,6 @@ test("dispatch can confirm by phone while the demo network is cut", async ({ pag
 
 test("reconnecting never sends a change after its cutoff", async ({ page }) => {
   await page.goto("/");
-  await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
   await saveFlat(page);
   await page.getByRole("button", { name: "Skip 10 minutes" }).click();

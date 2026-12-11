@@ -6,7 +6,7 @@ SwiftRoute helps dispatchers fix delivery issues before a driver makes a wasted 
 
 Choose **Start guided demo** and follow the prompts. Enter the flat number provided by customer service. Saving moves the parcel to **Waiting for driver** and opens the next delivery. The phone preview stays on the parcel you just updated. **Open phone view** opens the driver screen without the dispatch controls. Restore the connection and confirm receipt there or in the guided demo.
 
-Use **Browse deliveries** to try the five cases: missing flat number, delayed driver, customer unavailable, missing gate code, and a parcel on the wrong van. **Demo tools** lets you cut the network or skip ten minutes to see what happens when an update arrives too late.
+Use **Browse deliveries** to try the five cases: missing flat number, delayed driver, customer unavailable, missing gate code, and a parcel on the wrong van. The **Demo tools** toolbar shows the connection check and lets you cut the network or skip ten minutes to see what happens when an update arrives too late.
 
 ## Run locally
 

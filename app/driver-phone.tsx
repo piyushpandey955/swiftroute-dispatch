@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronDown, Headphones, Phone, Truck, WifiOff } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Bell, Check, ChevronDown, Headphones, Phone, Truck, Wifi, WifiOff } from "lucide-react";
 import { addressNumberLabel, deliveryLabel, instruction, timeLabel, type Delivery, type Update } from "../lib/shift";
 
 const demoDispatchNumber = "+1 (202) 555-0100";
@@ -67,7 +67,7 @@ export function DriverPhone({
         <div className="driver-phone-header">
           <span className="driver-app-icon"><Truck size={21} /></span>
           <div><strong>SwiftRoute</strong><span>Driver app</span></div>
-          {handoffBlocked && <span className="driver-offline"><WifiOff size={14} /> Offline</span>}
+          <span className={handoffBlocked ? "driver-connection offline" : "driver-connection"}>{handoffBlocked ? <><WifiOff size={14} /> Offline</> : <><Wifi size={14} /> Online</>}</span>
         </div>
         <div className="driver-route-bar">
           <strong>Demo route <span>{deliveries.length} deliveries</span></strong>

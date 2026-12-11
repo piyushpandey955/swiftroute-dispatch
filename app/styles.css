@@ -64,10 +64,10 @@ main { max-width: 1376px; margin: auto; padding: 34px 32px 0; }
 .welcome-actions { display: grid; justify-items: center; gap: 12px; }
 .walkthrough-actions a { color: var(--teal); font-size: 13px; font-weight: 700; text-underline-offset: 3px; }
 .walkthrough-actions small { max-width: 23ch; color: var(--muted); }
-.demo-tools { margin: 12px 0 15px; color: var(--muted); }
-.demo-tools summary { width: fit-content; padding: 3px 2px; font-size: 13px; font-weight: 700; }
-.demo-tools summary:focus-visible, .walkthrough-actions a:focus-visible { outline: 3px solid #2b8274; outline-offset: 3px; }
-.demo-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.demo-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin: 12px 0 10px; }
+.demo-tools h2 { font-size: 14px; }
+.walkthrough-actions a:focus-visible { outline: 3px solid #2b8274; outline-offset: 3px; }
+.demo-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .network-status { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 14px; padding: 8px 12px; border: 1px solid #d7e4e5; border-radius: 6px; background: #edf4f3; color: var(--teal); font-size: 13px; }
 .network-status.is-offline { border-color: #edc9b6; background: var(--warning-bg); color: var(--warning); }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 38px; padding: 7px 13px; border: 1px solid transparent; border-radius: 6px; font-size: 13px; font-weight: 700; }
@@ -271,17 +271,18 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
 }
 .driver-phone-header strong, .driver-phone-header div span { display: block; }
 .driver-phone-header div span { color: #c9dddd; font-size: 12px; }
-.driver-offline {
+.driver-connection {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   margin-left: auto;
   padding: 4px 8px;
   border-radius: 5px;
-  background: #6e3628;
-  color: #ffe7da;
+  background: #24493e;
+  color: #d9f5be;
   font-size: 12px;
 }
+.driver-connection.offline { background: #6e3628; color: #ffe7da; }
 .driver-route-bar {
   display: flex;
   min-height: 42px;

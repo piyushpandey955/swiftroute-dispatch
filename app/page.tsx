@@ -109,7 +109,6 @@ export default function DispatchPage() {
   const [driverId, setDriverId] = useState(example.delivery.id);
   const [driverMode, setDriverMode] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [queueView, setQueueView] = useState<QueueView>("active");
   const writeInProgress = useRef(false);
   const latestShift = useRef(openingShift);
@@ -164,7 +163,6 @@ export default function DispatchPage() {
     try {
       const open = sessionStorage.getItem("swift-guide") === "open";
       setGuideOpen(open);
-      setToolsOpen(open);
     } catch {
       // The guide still works in this view if browser storage is limited.
     }
@@ -416,7 +414,6 @@ export default function DispatchPage() {
 
   function startGuide() {
     setGuideOpen(true);
-    setToolsOpen(true);
     try {
       sessionStorage.setItem("swift-guide", "open");
     } catch {
@@ -440,7 +437,6 @@ export default function DispatchPage() {
   const showReconnect = reconnectPrompt && handoffBlocked && exampleUpdate?.status === "queued";
   const exampleDone = exampleUpdate?.status === "acknowledged" || exampleUpdate?.status === "phone";
   const exampleLate = followUpNeeded(example.delivery, exampleUpdate, shift.minute);
-  const showNetworkCheck = cacheReady && (guideOpen || toolsOpen || handoffBlocked);
   const networkStatus = networkCheck === "checking"
     ? "Checking the network"
     : networkCheck === "reached"
@@ -524,8 +520,8 @@ export default function DispatchPage() {
           <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
         </section>
 
-        <details className="demo-tools" open={toolsOpen} onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
-          <summary>Demo tools</summary>
+        <section className="demo-tools" aria-labelledby="demo-tools-title">
+          <h2 id="demo-tools-title">Demo tools</h2>
           <div className="demo-buttons">
             <button className="button secondary" disabled={!canEdit || !cacheReady} onClick={() => setDemoNetwork(!networkCut)}>
               {networkCut ? <Wifi size={16} /> : <WifiOff size={16} />}{networkCut ? "Restore network" : "Cut network"}
@@ -535,11 +531,11 @@ export default function DispatchPage() {
             }}>Skip 10 minutes</button>
             <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Reset demo shift</button>
           </div>
-        </details>
-        {(handoffBlocked || showNetworkCheck) && <div className={handoffBlocked ? "network-status is-offline" : "network-status"} role="status">
+        </section>
+        <div className={handoffBlocked || networkCheck === "blocked" ? "network-status is-offline" : "network-status"} role="status">
           {handoffBlocked && <strong>{browserOffline ? "Your browser is offline" : "Network cut for this demo"}</strong>}
-          {showNetworkCheck && <span>{networkStatus}</span>}
-        </div>}
+          <span>{cacheReady ? networkStatus : handoffBlocked ? "Using saved data." : "Getting the network test ready"}</span>
+        </div>
 
         {error && !detailOpen && <p className="error-banner" role="alert">{error}</p>}
         {notice && <p className="screen-reader" role="status">{notice}</p>}
