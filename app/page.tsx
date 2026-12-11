@@ -245,18 +245,23 @@ export default function DispatchPage() {
       </header>
       <main>
         <div className="intro">
-          <div><h1>Dispatch desk</h1><p>Fix delivery problems before they cost the driver a second trip.</p></div>
+          <div className="problem-copy">
+            <h1>The problem with SwiftRoute</h1>
+            <p>A team of 15 handles <strong>500 deliveries a day</strong>. One missing flat number can mean a wasted stop and a second trip.</p>
+            <p>When the internet goes down, even a quick fix can reach the driver too late.</p>
+          </div>
           <div className="demo-label"><span className="demo-dot" /> Demo shift <span className="demo-divider" /> Synthetic data</div>
         </div>
 
         <section className="walkthrough" aria-label="Guided demo">
           {!guideOpen ? <>
             <div className="walkthrough-copy">
-              <h2>Try a delivery in one minute</h2>
-              <p>A flat number is missing. You’re the dispatcher. Save the address while the network is down, then get it to the driver before she leaves.</p>
+              <h2>Solution: Dispatch Desk</h2>
+              <p>See which deliveries need help first, save fixes offline, and check when the driver gets them.</p>
+              <p className="demo-invitation">Try it in one minute. Fix a missing flat number before the driver leaves.</p>
             </div>
-            <div className="walkthrough-actions">
-              <button className="button primary start-demo" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={17} /></button>
+            <div className="walkthrough-actions welcome-actions">
+              <button className="button primary start-demo" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={22} /></button>
               <a href="#queue-title">Browse deliveries</a>
             </div>
           </> : <>

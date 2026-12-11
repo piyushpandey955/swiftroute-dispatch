@@ -4,7 +4,8 @@ test("a first-time visitor finishes the guided delivery on a phone", async ({ pa
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const guide = page.getByRole("region", { name: "Guided demo" });
-  await expect(guide.getByRole("heading", { name: "Try a delivery in one minute" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "The problem with SwiftRoute" })).toBeVisible();
+  await expect(guide.getByRole("heading", { name: "Solution: Dispatch Desk" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toBeHidden();
 
   await guide.getByRole("button", { name: "Start guided demo" }).click();
