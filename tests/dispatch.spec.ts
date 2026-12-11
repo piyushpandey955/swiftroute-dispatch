@@ -51,6 +51,29 @@ test("the guided demo opens the workspace and advances the queue without losing 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("a laptop shows the queue, selected delivery and phone together", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByText("Ready for offline reload")).toBeVisible();
+  await page.getByRole("button", { name: "Start guided demo" }).click();
+  await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
+
+  const queue = page.getByRole("region", { name: "Deliveries to fix" });
+  const detail = deliveryCard(page, "Flat number missing");
+  const phone = driverView(page);
+  for (const panel of [queue, detail, phone]) {
+    await expect(panel).toBeInViewport({ ratio: 0.95 });
+  }
+  const [left, middle, right] = await Promise.all([queue.boundingBox(), detail.boundingBox(), phone.boundingBox()]);
+  expect(left).not.toBeNull();
+  expect(middle).not.toBeNull();
+  expect(right).not.toBeNull();
+  expect(left!.x + left!.width).toBeLessThan(middle!.x);
+  expect(middle!.x + middle!.width).toBeLessThan(right!.x);
+  expect(Math.abs(left!.y - right!.y)).toBeLessThan(2);
+});
+
 test("delivery notices open the right queue and driver view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });

@@ -373,7 +373,7 @@ export default function DispatchPage() {
       heading?.focus({ preventScroll: true });
       heading?.scrollIntoView({
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-        block: "start",
+        block: window.matchMedia("(min-width: 1024px)").matches ? "nearest" : "start",
       });
     });
   }
@@ -434,7 +434,7 @@ export default function DispatchPage() {
         <span className="shift-clock"><Clock3 size={16} /> <span>Shift time</span> <time>{timeLabel(shift.minute)}</time></span>
         <span className={handoffBlocked ? "connection offline" : "connection"}>{handoffBlocked ? <WifiOff size={16} /> : <Wifi size={16} />} {browserOffline ? "Browser offline" : networkCut ? "App offline" : "Online"}</span>
       </header>}
-      <main className={driverMode ? "driver-mode" : undefined}>
+      <main className={driverMode ? "driver-mode" : guideOpen ? "guided-active" : undefined}>
         {!driverMode && <>
         <div className="intro">
           <div className="problem-copy">
@@ -591,13 +591,11 @@ export default function DispatchPage() {
             </ul> : <p className="empty">No deliveries in this view.</p>}
           </section>}
 
-          <div className="detail-column">
-            {!driverMode && <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
-              handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />}
-            <DriverPhone delivery={driverDelivery} update={driverUpdate} fullScreen={driverMode}
-              handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView}
-              onConfirm={() => recordHandoff("acknowledged", undefined, driverDelivery)} onOpenSavedChange={showDriverChange} />
-          </div>
+          {!driverMode && <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
+            handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />}
+          <DriverPhone delivery={driverDelivery} update={driverUpdate} fullScreen={driverMode}
+            handoffBlocked={handoffBlocked} disabled={!canEdit} onChangeView={changeDriverView}
+            onConfirm={() => recordHandoff("acknowledged", undefined, driverDelivery)} onOpenSavedChange={showDriverChange} />
         </div>
         <footer><span>Fictional deliveries</span>{cacheReady && <span>Ready for offline reload</span>}</footer>
       </main>
