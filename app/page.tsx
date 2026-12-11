@@ -42,10 +42,11 @@ type DeliveryNotice = {
   view: "waiting" | "closed";
   status: "queued" | "sent" | "confirmed" | "late";
   otherChanges: number;
+  sentAfterReconnect: boolean;
 };
 
 function describeMove(before: Shift, after: Shift, preferredId: string): DeliveryNotice | undefined {
-  const changes = exceptions.flatMap<Omit<DeliveryNotice, "otherChanges">>(({ delivery }) => {
+  const changes = exceptions.flatMap<Omit<DeliveryNotice, "otherChanges" | "sentAfterReconnect">>(({ delivery }) => {
     const previous = deliveryView(delivery, before);
     const view = deliveryView(delivery, after);
     const status = after.updates[delivery.id]?.status;
@@ -60,7 +61,11 @@ function describeMove(before: Shift, after: Shift, preferredId: string): Deliver
     return [];
   });
   const move = changes.find(({ delivery }) => delivery.id === preferredId) ?? changes[0];
-  return move && { ...move, otherChanges: changes.length - 1 };
+  return move && {
+    ...move,
+    otherChanges: changes.length - 1,
+    sentAfterReconnect: move.status === "sent" && before.updates[move.delivery.id]?.status === "queued",
+  };
 }
 
 const moveCopy: Record<DeliveryNotice["status"], { title: string; description: string }> = {
@@ -164,6 +169,18 @@ export default function DispatchPage() {
       window.removeEventListener("offline", checkConnection);
     };
   }, []);
+
+  useEffect(() => {
+    if (!deliveryNotice?.sentAfterReconnect) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("guided-workspace")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start",
+      });
+      document.getElementById("notice-driver-action")?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [deliveryNotice]);
 
   const commit = useCallback(async (next: Shift, message?: string, preferredId = driverId) => {
     if (writeInProgress.current) return;
@@ -467,7 +484,7 @@ export default function DispatchPage() {
             {deliveryNotice.otherChanges > 0 && <p>{deliveryNotice.otherChanges} other {deliveryNotice.otherChanges === 1 ? "delivery changed" : "deliveries changed"}.</p>}
           </div>
           <div className="delivery-notice-actions">
-            {deliveryNotice.status === "sent" && <button className="button primary" onClick={() => openNoticeDestination("driver")}>Open driver view <ArrowRight size={16} /></button>}
+            {deliveryNotice.status === "sent" && <button id="notice-driver-action" className="button primary" onClick={() => openNoticeDestination("driver")}>Open driver view <ArrowRight size={16} /></button>}
             <button className={deliveryNotice.status === "sent" ? "button secondary" : "button primary"} onClick={() => openNoticeDestination("queue")}>
               {deliveryNotice.view === "waiting" ? "Open Waiting for driver" : "Open Done or needs a check"}
             </button>

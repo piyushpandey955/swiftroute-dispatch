@@ -51,6 +51,8 @@ test("the guided demo opens the workspace and advances the queue without losing 
 });
 
 test("delivery notices open the right queue and driver view", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   await page.getByText("Demo tools", { exact: true }).click();
   await page.getByRole("button", { name: "Cut network" }).click();
@@ -66,9 +68,13 @@ test("delivery notices open the right queue and driver view", async ({ page }) =
   await expect(reconnect.getByText(/send the saved flat number to the driver automatically/)).toBeVisible();
   await expect(reconnect.getByText(/Maya Rao at \+1 \(202\) 555-0147/)).toBeVisible();
   await expect(deliveryCard(page, "Flat number missing").getByText("Maya Rao · +1 (202) 555-0147")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await reconnect.getByRole("button", { name: "Reconnect demo network" }).click();
   await expect(reconnect).toBeHidden();
   await expect(movement.getByText("Delivery 104 sent to the demo driver")).toBeVisible();
+  await expect(movement.getByRole("button", { name: "Open driver view" })).toBeFocused();
+  await expect.poll(() => page.getByRole("region", { name: "Guided demo" })
+    .evaluate((element) => Math.abs(element.getBoundingClientRect().top))).toBeLessThan(30);
   await movement.getByRole("button", { name: "Open driver view" }).click();
   await expect(page.getByRole("heading", { name: "Demo driver view" })).toBeFocused();
   await driverView(page).getByRole("button", { name: "Confirm receipt" }).click();
