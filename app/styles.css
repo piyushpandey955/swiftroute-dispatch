@@ -68,6 +68,15 @@ main { max-width: 1376px; margin: auto; padding: 34px 32px 0; }
 .button.secondary:hover { background: #f9fbfb; }
 .button.primary { width: fit-content; background: var(--ink); color: white; }
 .button.primary:hover { background: #24424d; }
+.button.primary.start-demo {
+  min-height: 46px;
+  padding-inline: 17px;
+  border-color: #567916;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 14px;
+}
+.button.primary.start-demo:hover:not(:disabled) { background: #b7e644; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .panel { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }

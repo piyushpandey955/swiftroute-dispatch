@@ -256,7 +256,7 @@ export default function DispatchPage() {
               <p>A flat number is missing. You’re the dispatcher. Save the address while the network is down, then get it to the driver before she leaves.</p>
             </div>
             <div className="walkthrough-actions">
-              <button className="button primary" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={17} /></button>
+              <button className="button primary start-demo" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={17} /></button>
               <a href="#queue-title">Browse deliveries</a>
             </div>
           </> : <>
