@@ -250,18 +250,16 @@ export default function DispatchPage() {
             <p>A team of 15 handles <strong>500 deliveries a day</strong>. One missing flat number can mean a wasted stop and a second trip.</p>
             <p>When the internet goes down, even a quick fix can reach the driver too late.</p>
           </div>
-          <div className="demo-label"><span className="demo-dot" /> Demo shift <span className="demo-divider" /> Synthetic data</div>
         </div>
 
         <section className="walkthrough" aria-label="Guided demo">
           {!guideOpen ? <>
             <div className="walkthrough-copy">
               <h2>Solution: Dispatch Desk</h2>
-              <p>See which deliveries need help first, save fixes offline, and check when the driver gets them.</p>
-              <p className="demo-invitation">Try it in one minute. Fix a missing flat number before the driver leaves.</p>
+              <p>Fix urgent delivery problems, save changes offline, and confirm the driver got them.</p>
             </div>
             <div className="walkthrough-actions welcome-actions">
-              <button className="button primary start-demo" disabled={!canEdit || !cacheReady} onClick={startGuide}>Start guided demo <ArrowRight size={22} /></button>
+              <button className="button primary start-demo" onClick={startGuide}>Start guided demo <ArrowRight size={22} /></button>
               <a href="#queue-title">Browse deliveries</a>
             </div>
           </> : <>
@@ -269,13 +267,13 @@ export default function DispatchPage() {
               <p className="walkthrough-step">{exampleDone ? "Demo complete" : `${example.delivery.id} · Tell the driver by ${timeLabel(example.delivery.actBy)}`}</p>
               {exampleDone ? <>
                 <h2>The driver has the right address</h2>
-                <p>The driver confirmed flat {exampleUpdate.value} before leaving. Now she can go straight to the right flat.</p>
+                <p>The driver confirmed flat {exampleUpdate.value} before leaving.</p>
               </> : exampleLate ? <>
                 <h2>The driver may have left</h2>
                 <p>Check with the driver before sending a change that may be too late.</p>
               </> : !exampleUpdate && !handoffBlocked ? <>
-                <h2>Cut the network</h2>
-                <p>Start with a missing flat number. You’ll save it while the app is offline.</p>
+                <h2>Fix the missing flat number</h2>
+                <p>The customer says it’s flat 4B. Save the address so the driver knows where to go.</p>
               </> : !exampleUpdate ? <>
                 <h2>Save the flat number offline</h2>
                 <p>The customer says it’s flat 4B. Save it on this device while the app is offline.</p>
@@ -290,17 +288,17 @@ export default function DispatchPage() {
             <div className="walkthrough-actions">
               {exampleDone || exampleLate
                 ? <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Restart demo shift</button>
-                : !exampleUpdate && !handoffBlocked
-                  ? <button className="button primary" disabled={!canEdit || !cacheReady} onClick={() => setDemoNetwork(true)}>Cut network <WifiOff size={16} /></button>
-                  : !exampleUpdate
-                    ? <button className="button primary" disabled={!canEdit} onClick={() => saveCorrection("4B", example)}>Save flat 4B <ArrowRight size={17} /></button>
-                    : handoffBlocked
-                      ? <button className="button primary" disabled={!canEdit || !cacheReady || !networkCut} onClick={() => {
-                        setSelectedId(example.delivery.id);
-                        setShowDriver(true);
-                        setDemoNetwork(false);
-                      }}>Restore connection <Wifi size={16} /></button>
-                      : <button className="button primary" disabled={!canEdit || exampleUpdate.status !== "sent"} onClick={() => recordHandoff("acknowledged", undefined, example.delivery)}>Confirm as driver <Check size={16} /></button>}
+                : !exampleUpdate
+                  ? <button className="button primary" disabled={!canEdit} onClick={() => saveCorrection("4B", example)}>Save flat 4B <ArrowRight size={17} /></button>
+                  : handoffBlocked
+                    ? <button className="button primary" disabled={!canEdit || !cacheReady || !networkCut} onClick={() => {
+                      setSelectedId(example.delivery.id);
+                      setShowDriver(true);
+                      setDemoNetwork(false);
+                    }}>Restore connection <Wifi size={16} /></button>
+                    : <button className="button primary" disabled={!canEdit || exampleUpdate.status !== "sent"} onClick={() => recordHandoff("acknowledged", undefined, example.delivery)}>Confirm as driver <Check size={16} /></button>}
+              {!exampleUpdate && !exampleLate && !handoffBlocked && cacheReady &&
+                <button className="button secondary" disabled={!canEdit} onClick={() => setDemoNetwork(true)}>Cut network first <WifiOff size={16} /></button>}
               {browserOffline && exampleUpdate?.status === "queued" && !networkCut && <small>Reconnect your browser to continue.</small>}
               {exampleDone && <a href="#queue-title">Browse deliveries</a>}
             </div>
@@ -336,7 +334,7 @@ export default function DispatchPage() {
 
         <div className="workspace">
           <section className="panel queue" aria-labelledby="queue-title">
-            <div className="panel-heading"><div><h2 id="queue-title">Deliveries to fix</h2><p>The deliveries that need help soonest are at the top.</p></div>
+            <div className="panel-heading"><div><h2 id="queue-title">Deliveries to fix</h2><p>Soonest deadlines first.</p></div>
               <label className="city-select"><MapPin size={16} /><span className="screen-reader">Filter by city</span><select value={city} onChange={(event) => showQueue(queueView, event.target.value)}><option>All cities</option>{cities.map((name) => <option key={name}>{name}</option>)}</select></label>
             </div>
             <div className="view-options" aria-label="Queue view">
@@ -369,7 +367,7 @@ export default function DispatchPage() {
               handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
             <section className="panel driver" aria-labelledby="driver-title">
               <button className="driver-toggle" aria-expanded={showDriver} aria-controls="driver-content" onClick={() => setShowDriver(!showDriver)}>
-                <span className="driver-icon"><Truck size={20} /></span><span><strong id="driver-title">Driver view</strong><small>Simulated driver screen</small></span><ChevronRight size={18} className={showDriver ? "rotated" : ""} />
+                <span className="driver-icon"><Truck size={20} /></span><span><strong id="driver-title">Demo driver view</strong></span><ChevronRight size={18} className={showDriver ? "rotated" : ""} />
               </button>
               {showDriver && <div id="driver-content" className="driver-content">
                 <strong>{selected.delivery.id} · {selected.delivery.driver}</strong>
@@ -383,7 +381,7 @@ export default function DispatchPage() {
             </section>
           </div>
         </div>
-        <footer><span>SwiftRoute Dispatch</span><span>{cacheReady ? "Ready for offline reload" : "Demo uses synthetic data"}</span></footer>
+        <footer><span>Fictional deliveries</span>{cacheReady && <span>Ready for offline reload</span>}</footer>
       </main>
     </>
   );
@@ -420,9 +418,7 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
   return <section className="panel detail" aria-labelledby="delivery-title">
     <div className="detail-heading"><span><Package size={16} /> {delivery.id}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
     <h2 id="delivery-title">{issueLabel(delivery, issue)}</h2>
-    {issue === "address" ? (
-      <p className="issue-summary">The address is missing the {label.toLowerCase()}.</p>
-    ) : (
+    {issue !== "address" && (
       <div className="issue-summary">
         <dl className="timing">
           <div><dt>{issue === "availability" ? "Planned delivery" : "Customer was told by"}</dt><dd>{timeLabel(issue === "availability" ? delivery.planned : delivery.promised)}</dd></div>

@@ -8,6 +8,7 @@ test("a first-time visitor finishes the guided delivery on a phone", async ({ pa
   await expect(guide.getByRole("heading", { name: "Solution: Dispatch Desk" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Skip 10 minutes" })).toBeHidden();
 
+  await expect(page.getByText("Ready for offline reload")).toBeVisible();
   await guide.getByRole("button", { name: "Start guided demo" }).click();
   await expect(guide.getByRole("heading", { name: "Save the flat number offline" })).toBeVisible();
   await expect(page.getByText("Network check failed. Using saved data.")).toBeVisible();
@@ -22,6 +23,25 @@ test("a first-time visitor finishes the guided delivery on a phone", async ({ pa
   await expect(guide.getByRole("heading", { name: "The driver has the right address" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Flat number missing" }).getByText("Confirmed by driver")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("the start button works while offline setup is still pending", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.serviceWorker.register = () => new Promise<ServiceWorkerRegistration>(() => {});
+  });
+  await page.goto("/");
+  const start = page.getByRole("button", { name: "Start guided demo" });
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveCSS("opacity", "1");
+  await expect(start).toHaveCSS("cursor", "pointer");
+  await expect(page.getByRole("link", { name: "Browse deliveries" })).toHaveCSS("cursor", "pointer");
+  await expect(page.getByText("Demo tools", { exact: true })).toHaveCSS("cursor", "pointer");
+  await expect(page.getByRole("combobox", { name: "Filter by city" })).toHaveCSS("cursor", "pointer");
+  await start.click();
+  await expect(page.getByRole("heading", { name: "Fix the missing flat number" })).toBeVisible();
+  await page.getByRole("button", { name: "Save flat 4B" }).click();
+  await page.getByRole("button", { name: "Confirm as driver" }).click();
+  await expect(page.getByRole("heading", { name: "The driver has the right address" })).toBeVisible();
 });
 
 test("a correction survives a real offline reload and reaches the simulated driver", async ({ page, context }) => {
