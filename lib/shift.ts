@@ -1,6 +1,6 @@
 export const cities = ["Dubai", "Sharjah", "Abu Dhabi"] as const;
 export type City = typeof cities[number];
-export type Issue = "address" | "window" | "availability";
+export type Issue = "address" | "window" | "availability" | "access" | "loading";
 export type Handoff = "queued" | "sent" | "phone" | "acknowledged" | "follow-up";
 
 export interface Delivery {
@@ -15,6 +15,9 @@ export interface Delivery {
   addressLine?: string;
   addressType?: "flat" | "house";
   availableFrom?: number;
+  gateCodeRequired?: boolean;
+  loadedOnVan?: string;
+  assignedVan?: string;
 }
 
 export interface Update {
@@ -47,14 +50,13 @@ const featured: Delivery[] = [
   { id: "SR-104", city: "Dubai", area: "Business Bay", ...drivers[0], planned: 615, promised: 660, actBy: 558, addressType: "flat" },
   { id: "SR-217", city: "Sharjah", area: "Al Majaz", ...drivers[1], planned: 680, promised: 660, actBy: 564, addressLine: "Suite 203" },
   { id: "SR-308", city: "Abu Dhabi", area: "Al Reem Island", ...drivers[2], planned: 750, promised: 900, actBy: 572, addressLine: "Flat 16", availableFrom: 840 },
-  { id: "SR-129", city: "Dubai", area: "Al Quoz", ...drivers[3], planned: 720, promised: 780, actBy: 592, addressType: "house" },
-  { id: "SR-225", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 710, actBy: 606, addressLine: "Flat 7" },
-  { id: "SR-342", city: "Abu Dhabi", area: "Khalifa City", ...drivers[2], planned: 805, promised: 960, actBy: 630, addressLine: "House 32", availableFrom: 870 },
+  { id: "SR-412", city: "Dubai", area: "Al Quoz", ...drivers[3], planned: 720, promised: 780, actBy: 592, addressLine: "House 32", gateCodeRequired: true },
+  { id: "SR-509", city: "Sharjah", area: "Al Khan", ...drivers[1], planned: 725, promised: 790, actBy: 606, addressLine: "Flat 7", loadedOnVan: "Van 12", assignedVan: "Van 7" },
 ];
 
 export const deliveries: Delivery[] = [
   ...featured,
-  ...Array.from({ length: 494 }, (_, index) => ({
+  ...Array.from({ length: 495 }, (_, index) => ({
     id: `SR-${600 + index}`,
     city: cities[index % cities.length],
     area: ["Al Barsha", "Al Taawun", "Al Bateen"][index % cities.length],
@@ -70,9 +72,15 @@ export function addressNumberLabel(delivery: Delivery) {
   return delivery.addressType === "house" ? "House number" : "Flat number";
 }
 
+export function deliveryLabel(delivery: Delivery) {
+  return `Delivery ${delivery.id.replace(/^SR-/, "")}`;
+}
+
 export function issueLabel(delivery: Delivery, issue: Issue) {
   if (issue === "address") return `${addressNumberLabel(delivery)} missing`;
   if (issue === "window") return "Driver will arrive late";
+  if (issue === "access") return "Gate code missing";
+  if (issue === "loading") return "Parcel on the wrong van";
   return "Customer won’t be home";
 }
 
@@ -81,7 +89,9 @@ export function addressNumber(value: string) {
 }
 
 export function getIssue(delivery: Delivery): Issue | undefined {
+  if (delivery.loadedOnVan && delivery.loadedOnVan !== delivery.assignedVan) return "loading";
   if (!delivery.addressLine) return "address";
+  if (delivery.gateCodeRequired) return "access";
   if (delivery.availableFrom !== undefined && delivery.planned < delivery.availableFrom) {
     return "availability";
   }
@@ -97,6 +107,8 @@ export function validCorrection(delivery: Delivery, issue: Issue, value: string)
     const number = addressNumber(value);
     return number.length <= 20 && /\d/.test(number);
   }
+  if (issue === "loading") return Boolean(delivery.assignedVan && value === delivery.assignedVan);
+  if (issue === "access") return /^\d{4,8}$/.test(value);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return false;
   const [hours, minutes] = value.split(":").map(Number);
   const proposed = hours * 60 + minutes;
@@ -129,7 +141,9 @@ export function advanceShift(shift: Shift, nextMinute: number, offline: boolean)
 export function instruction(delivery: Delivery, update: Update) {
   if (update.issue === "address") {
     const place = delivery.addressType === "house" ? "house" : "flat";
-    return `Package ${delivery.id} goes to ${place} ${addressNumber(update.value)}. The rest of the address stays the same.`;
+    return `${deliveryLabel(delivery)} goes to ${place} ${addressNumber(update.value)}. The rest of the address stays the same.`;
   }
-  return `Deliver package ${delivery.id} at ${update.value}.`;
+  if (update.issue === "access") return `Use gate code ${update.value} for ${deliveryLabel(delivery).toLowerCase()}.`;
+  if (update.issue === "loading") return `${deliveryLabel(delivery)} is now on ${update.value}. Check it before leaving.`;
+  return `Make ${deliveryLabel(delivery).toLowerCase()} at ${update.value}.`;
 }

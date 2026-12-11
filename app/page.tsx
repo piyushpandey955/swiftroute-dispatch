@@ -6,7 +6,7 @@ import {
   Package, Phone, RotateCcw, Truck, Wifi, WifiOff,
 } from "lucide-react";
 import {
-  addressNumber, addressNumberLabel, advanceShift, cities, deliveries, followUpNeeded,
+  addressNumber, addressNumberLabel, advanceShift, cities, deliveries, deliveryLabel, followUpNeeded,
   getIssue, instruction, issueLabel, openingShift, timeLabel, validCorrection,
   type Delivery, type Handoff, type Issue, type Shift, type Update,
 } from "../lib/shift";
@@ -20,6 +20,28 @@ const exceptions = deliveries
   .sort((a, b) => a.delivery.actBy - b.delivery.actBy);
 
 const example = exceptions[0];
+
+type QueueView = "active" | "waiting" | "closed";
+
+function deliveryView(delivery: Delivery, shift: Shift): QueueView {
+  const update = shift.updates[delivery.id];
+  if (update?.status === "acknowledged" || update?.status === "phone" || followUpNeeded(delivery, update, shift.minute)) {
+    return "closed";
+  }
+  return update ? "waiting" : "active";
+}
+
+function queueFor(shift: Shift, view: QueueView, city = "All cities") {
+  return exceptions.filter(({ delivery }) =>
+    (city === "All cities" || delivery.city === city) && deliveryView(delivery, shift) === view,
+  );
+}
+
+function currentShift(saved: Shift): Shift {
+  // Keep existing corrections for the deliveries still shown in the demo.
+  return { ...saved, updates: Object.fromEntries(Object.entries(saved.updates)
+    .filter(([id]) => exceptions.some(({ delivery }) => delivery.id === id))) };
+}
 
 const handoffLabels: Record<Handoff, string> = {
   queued: "Waiting to send",
@@ -40,10 +62,10 @@ export default function DispatchPage() {
   const [error, setError] = useState("");
   const [city, setCity] = useState("All cities");
   const [selectedId, setSelectedId] = useState(exceptions[0].delivery.id);
-  const [showDriver, setShowDriver] = useState(false);
+  const [driverId, setDriverId] = useState(example.delivery.id);
   const [guideOpen, setGuideOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [queueView, setQueueView] = useState<"active" | "closed">("active");
+  const [queueView, setQueueView] = useState<QueueView>("active");
   const writeInProgress = useRef(false);
 
   useEffect(() => {
@@ -54,7 +76,9 @@ export default function DispatchPage() {
 
     checkConnection();
     try {
-      setGuideOpen(sessionStorage.getItem("swift-guide") === "open");
+      const open = sessionStorage.getItem("swift-guide") === "open";
+      setGuideOpen(open);
+      setToolsOpen(open);
     } catch {
       // The guide still works in this view if browser storage is limited.
     }
@@ -63,7 +87,13 @@ export default function DispatchPage() {
 
     readShift().then((saved) => {
       if (!active) return;
-      if (saved) setShift(saved);
+      if (saved) {
+        const restored = currentShift(saved);
+        setShift(restored);
+        const lastUpdate = Object.values(restored.updates).at(-1)?.deliveryId;
+        setSelectedId(queueFor(restored, "active")[0]?.delivery.id ?? lastUpdate ?? example.delivery.id);
+        if (lastUpdate) setDriverId(lastUpdate);
+      }
       setReady(true);
     }).catch(() => {
       if (active) setError("Storage is unavailable. Reload the page to try again.");
@@ -110,14 +140,16 @@ export default function DispatchPage() {
       await saveShift(saved, shift.revision);
       setShift(saved);
       setNotice(message ?? "");
+      return true;
     } catch (saveError) {
       if (saveError instanceof ShiftChangedError) {
         const latest = await readShift().catch(() => undefined);
-        if (latest) setShift(latest);
+        if (latest) setShift(currentShift(latest));
         setError("Another tab changed the shift. Review the latest record before trying again.");
       } else {
         setError("The change could not be saved. The previous record is still available.");
       }
+      return false;
     } finally {
       writeInProgress.current = false;
       setBusy(false);
@@ -150,28 +182,28 @@ export default function DispatchPage() {
 
   const selected = exceptions.find(({ delivery }) => delivery.id === selectedId) ?? exceptions[0];
   const selectedUpdate = shift.updates[selected.delivery.id];
+  const driverDelivery = exceptions.find(({ delivery }) => delivery.id === driverId)?.delivery ?? example.delivery;
+  const driverUpdate = shift.updates[driverDelivery.id];
   const completedCount = Object.values(shift.updates).filter(({ status }) => status === "acknowledged" || status === "phone").length;
-  const pendingCount = Object.values(shift.updates).filter(({ status }) => status === "queued" || status === "sent").length;
-  const activeCount = exceptions.filter(({ delivery }) => !shift.updates[delivery.id] && shift.minute < delivery.actBy).length;
+  const pendingCount = queueFor(shift, "waiting").length;
+  const activeCount = queueFor(shift, "active").length;
+  const visible = queueFor(shift, queueView, city);
 
-  const visible = exceptions.filter(({ delivery }) => {
-    if (city !== "All cities" && delivery.city !== city) return false;
-    const update = shift.updates[delivery.id];
-    const closed = update?.status === "acknowledged" || update?.status === "phone"
-      || followUpNeeded(delivery, update, shift.minute);
-    return queueView === "closed" ? closed : !closed;
-  });
-
-  function saveCorrection(value: string, { delivery, issue } = selected) {
-    if (!canEdit || shift.updates[delivery.id] || followUpNeeded(delivery, undefined, shift.minute)) return;
+  async function saveCorrection(value: string, { delivery, issue } = selected) {
+    if (!canEdit || deliveryView(delivery, shift) !== "active") return;
     if (!validCorrection(delivery, issue, value)) return;
     const update: Update = {
       deliveryId: delivery.id, issue, value: issue === "address" ? addressNumber(value) : value, savedAt: shift.minute,
       status: handoffBlocked ? "queued" : "sent",
       sentAt: handoffBlocked ? undefined : shift.minute,
     };
-    void commit({ ...shift, updates: { ...shift.updates, [delivery.id]: update } },
+    const nextShift = { ...shift, updates: { ...shift.updates, [delivery.id]: update } };
+    const saved = await commit(nextShift,
       handoffBlocked ? "Saved on this device. The driver still needs the change." : "Saved. The change is ready in the driver view.");
+    if (!saved) return;
+    setDriverId(delivery.id);
+    const nextDelivery = queueFor(nextShift, "active", city)[0]?.delivery;
+    if (nextDelivery) setSelectedId((id) => id === delivery.id ? nextDelivery.id : id);
   }
 
   function recordHandoff(status: Handoff, callOutcome?: Update["callOutcome"], delivery = selected.delivery) {
@@ -184,17 +216,17 @@ export default function DispatchPage() {
       callOutcome ? "Call outcome saved. The driver still needs the change." : "Driver confirmation saved.");
   }
 
-  function showQueue(view: typeof queueView, filter = city) {
+  function showQueue(view: QueueView, filter = city) {
     setQueueView(view);
     setCity(filter);
-    const first = exceptions.find(({ delivery }) => {
-      if (filter !== "All cities" && delivery.city !== filter) return false;
-      const update = shift.updates[delivery.id];
-      const closed = update?.status === "acknowledged" || update?.status === "phone"
-        || followUpNeeded(delivery, update, shift.minute);
-      return view === "closed" ? closed : !closed;
-    });
+    const first = queueFor(shift, view, filter)[0];
     if (first) setSelectedId(first.delivery.id);
+  }
+
+  function showDriverChange() {
+    setCity("All cities");
+    setQueueView(deliveryView(driverDelivery, shift));
+    setSelectedId(driverDelivery.id);
   }
 
   function setDemoNetwork(cut: boolean) {
@@ -208,19 +240,26 @@ export default function DispatchPage() {
     setSelectedId(example.delivery.id);
     setCity("All cities");
     setQueueView("active");
-    setShowDriver(false);
+    setDriverId(example.delivery.id);
   }
 
   function startGuide() {
     setGuideOpen(true);
+    setToolsOpen(true);
     try {
       sessionStorage.setItem("swift-guide", "open");
     } catch {
       // A refresh may return to the welcome screen, but saved updates are kept separately.
     }
-    setSelectedId(example.delivery.id);
+    setSelectedId(queueFor(shift, "active")[0]?.delivery.id ?? example.delivery.id);
     setCity("All cities");
     setQueueView("active");
+    window.requestAnimationFrame(() => {
+      document.getElementById("guided-workspace")?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        block: "start",
+      });
+    });
     if (!handoffBlocked && !shift.updates[example.delivery.id] && shift.minute < example.delivery.actBy) {
       setDemoNetwork(true);
     }
@@ -252,11 +291,12 @@ export default function DispatchPage() {
           </div>
         </div>
 
-        <section className="walkthrough" aria-label="Guided demo">
+        <section id="guided-workspace" className="walkthrough" aria-label="Guided demo">
           {!guideOpen ? <>
             <div className="walkthrough-copy">
               <h2>Solution: Dispatch Desk</h2>
               <p>Fix urgent delivery problems, save changes offline, and confirm the driver got them.</p>
+              <p className="solution-impact">Avoid repeat trips and preventable delays, give customers fewer reasons to call, and keep working when the internet goes down.</p>
             </div>
             <div className="walkthrough-actions welcome-actions">
               <button className="button primary start-demo" onClick={startGuide}>Start guided demo <ArrowRight size={22} /></button>
@@ -264,7 +304,7 @@ export default function DispatchPage() {
             </div>
           </> : <>
             <div className="walkthrough-copy" aria-live="polite">
-              <p className="walkthrough-step">{exampleDone ? "Demo complete" : `${example.delivery.id} · Tell the driver by ${timeLabel(example.delivery.actBy)}`}</p>
+              <p className="walkthrough-step">{exampleDone ? "Demo complete" : `${deliveryLabel(example.delivery)} · Tell the driver by ${timeLabel(example.delivery.actBy)}`}</p>
               {exampleDone ? <>
                 <h2>The driver has the right address</h2>
                 <p>The driver confirmed flat {exampleUpdate.value} before leaving.</p>
@@ -273,10 +313,10 @@ export default function DispatchPage() {
                 <p>Check with the driver before sending a change that may be too late.</p>
               </> : !exampleUpdate && !handoffBlocked ? <>
                 <h2>Fix the missing flat number</h2>
-                <p>The customer says it’s flat 4B. Save the address so the driver knows where to go.</p>
+                <p>Customer service confirmed flat 4B. Enter it in the delivery card and save the address.</p>
               </> : !exampleUpdate ? <>
                 <h2>Save the flat number offline</h2>
-                <p>The customer says it’s flat 4B. Save it on this device while the app is offline.</p>
+                <p>Customer service confirmed flat 4B. Enter it in the delivery card. You can save it while offline.</p>
               </> : handoffBlocked ? <>
                 <h2>Get the change to the driver</h2>
                 <p>Flat {exampleUpdate.value} is saved. The driver still has the old address until the connection returns.</p>
@@ -289,11 +329,13 @@ export default function DispatchPage() {
               {exampleDone || exampleLate
                 ? <button className="button secondary" disabled={!canEdit} onClick={resetDemo}><RotateCcw size={16} /> Restart demo shift</button>
                 : !exampleUpdate
-                  ? <button className="button primary" disabled={!canEdit} onClick={() => saveCorrection("4B", example)}>Save flat 4B <ArrowRight size={17} /></button>
+                  ? <button className="button primary" disabled={!canEdit} onClick={() => {
+                    setSelectedId(example.delivery.id);
+                    window.requestAnimationFrame(() => document.getElementById("correction")?.focus());
+                  }}>Enter flat number <ArrowRight size={17} /></button>
                   : handoffBlocked
                     ? <button className="button primary" disabled={!canEdit || !cacheReady || !networkCut} onClick={() => {
-                      setSelectedId(example.delivery.id);
-                      setShowDriver(true);
+                      setDriverId(example.delivery.id);
                       setDemoNetwork(false);
                     }}>Restore connection <Wifi size={16} /></button>
                     : <button className="button primary" disabled={!canEdit || exampleUpdate.status !== "sent"} onClick={() => recordHandoff("acknowledged", undefined, example.delivery)}>Confirm as driver <Check size={16} /></button>}
@@ -312,7 +354,7 @@ export default function DispatchPage() {
           <div className="stat"><Check size={19} /><div><strong>{completedCount}</strong><span>Driver confirmed</span></div></div>
         </section>
 
-        <details className="demo-tools" onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
+        <details className="demo-tools" open={toolsOpen} onToggle={(event) => setToolsOpen(event.currentTarget.open)}>
           <summary>Demo tools</summary>
           <div className="demo-buttons">
             <button className="button secondary" disabled={!canEdit || !cacheReady} onClick={() => setDemoNetwork(!networkCut)}>
@@ -339,22 +381,24 @@ export default function DispatchPage() {
             </div>
             <div className="view-options" aria-label="Queue view">
               <button aria-pressed={queueView === "active"} onClick={() => showQueue("active")}>Active</button>
+              <button aria-pressed={queueView === "waiting"} onClick={() => showQueue("waiting")}>Waiting for driver</button>
               <button aria-pressed={queueView === "closed"} onClick={() => showQueue("closed")}>Done or needs a check</button>
             </div>
             <div className="queue-labels"><span>Delivery issue</span><span>Tell driver by</span></div>
             {visible.length ? <ul className="queue-list">
-              {visible.map(({ delivery, issue }) => {
+              {visible.map(({ delivery, issue }, index) => {
                 const update = shift.updates[delivery.id];
                 const remaining = delivery.actBy - shift.minute;
                 return <li key={delivery.id}>
                   <button className="queue-item" aria-pressed={selectedId === delivery.id} onClick={() => {
                     setSelectedId(delivery.id);
+                    setDriverId(delivery.id);
                     if (window.matchMedia("(max-width: 850px)").matches) {
                       document.getElementById("delivery-title")?.scrollIntoView({ block: "start" });
                     }
                   }}>
-                    <span className="item-main"><span className="item-id">{delivery.id} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
-                    <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && remaining <= 10 ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Time passed"}</small></span>
+                    <span className="item-main"><span className="item-id">{deliveryLabel(delivery)} <span>{delivery.city}</span></span><strong>{issueLabel(delivery, issue)}</strong>{update && <small>{handoffLabels[update.status]}</small>}</span>
+                    <span className="deadline"><strong>{timeLabel(delivery.actBy)}</strong><small className={remaining > 0 && (remaining <= 10 || (queueView === "active" && index === 0)) ? "urgent-text" : ""}>{remaining > 0 ? `${remaining} min left` : "Time passed"}</small></span>
                     <ChevronRight size={17} className="item-chevron" />
                   </button>
                 </li>;
@@ -366,18 +410,21 @@ export default function DispatchPage() {
             <DeliveryDetail key={selected.delivery.id} {...selected} update={selectedUpdate} minute={shift.minute}
               handoffBlocked={handoffBlocked} disabled={!canEdit} onSave={saveCorrection} onHandoff={recordHandoff} />
             <section className="panel driver" aria-labelledby="driver-title">
-              <button className="driver-toggle" aria-expanded={showDriver} aria-controls="driver-content" onClick={() => setShowDriver(!showDriver)}>
-                <span className="driver-icon"><Truck size={20} /></span><span><strong id="driver-title">Demo driver view</strong></span><ChevronRight size={18} className={showDriver ? "rotated" : ""} />
-              </button>
-              {showDriver && <div id="driver-content" className="driver-content">
-                <strong>{selected.delivery.id} · {selected.delivery.driver}</strong>
-                <p>{selectedUpdate && (selectedUpdate.sentAt !== undefined || selectedUpdate.status === "phone")
-                  ? instruction(selected.delivery, selectedUpdate)
-                  : `Original details: ${selected.delivery.addressLine ?? `${addressNumberLabel(selected.delivery)} not provided`}. Planned for ${timeLabel(selected.delivery.planned)}.`}</p>
-                {selectedUpdate?.status === "sent" && <button className="button primary" disabled={handoffBlocked || !canEdit} onClick={() => recordHandoff("acknowledged")}><Check size={16} /> Confirm receipt</button>}
-                {selectedUpdate?.status === "queued" && <small>Dispatch has a change that hasn’t reached the driver.</small>}
-                {selectedUpdate && ["phone", "acknowledged", "follow-up"].includes(selectedUpdate.status) && <small>{handoffLabels[selectedUpdate.status]}</small>}
-              </div>}
+              <div className="driver-heading">
+                <span className="driver-icon"><Truck size={20} /></span><h2 id="driver-title">Demo driver view</h2>
+              </div>
+              <div className="driver-content">
+                <strong>{deliveryLabel(driverDelivery)} · {driverDelivery.driver}</strong>
+                <p>{driverUpdate && (driverUpdate.sentAt !== undefined || driverUpdate.status === "phone")
+                  ? instruction(driverDelivery, driverUpdate)
+                  : `Original details: ${driverDelivery.addressLine ?? `${addressNumberLabel(driverDelivery)} not provided`}. Planned for ${timeLabel(driverDelivery.planned)}.`}</p>
+                {driverUpdate?.status === "sent" && <button className="button primary" disabled={handoffBlocked || !canEdit} onClick={() => recordHandoff("acknowledged", undefined, driverDelivery)}><Check size={16} /> Confirm receipt</button>}
+                {driverUpdate?.status === "queued" && <>
+                  <p>Update saved, waiting to send. If it’s urgent, call {driverDelivery.driver} at {driverDelivery.phone}.</p>
+                  <button className="button secondary" onClick={showDriverChange}>Open saved change</button>
+                </>}
+                {driverUpdate && ["phone", "acknowledged", "follow-up"].includes(driverUpdate.status) && <small>{handoffLabels[driverUpdate.status]}</small>}
+              </div>
             </section>
           </div>
         </div>
@@ -400,11 +447,14 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
   const [value, setValue] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
   const expired = followUpNeeded(delivery, update, minute);
-  const label = issue === "address" ? addressNumberLabel(delivery) : "New delivery time";
+  const timeChange = issue === "window" || issue === "availability";
+  const label = issue === "address" ? addressNumberLabel(delivery) : issue === "access" ? "Gate code" : "New delivery time";
+  const submitLabel = issue === "address" ? "Save address" : issue === "access" ? "Save gate code" : issue === "loading" ? "Confirm parcel moved" : "Save new time";
+  const correction = issue === "loading" ? delivery.assignedVan ?? "" : value;
   const availableFrom = delivery.availableFrom ?? delivery.planned;
   const earliestTime = timeLabel(issue === "availability" ? availableFrom : delivery.planned);
   const latestTime = timeLabel(delivery.promised);
-  const exampleNumber = delivery.addressType === "house" ? "32" : "4B";
+  const exampleNumber = issue === "access" ? "2048" : "4B";
   const suggestions = issue === "availability"
     ? Array.from(new Set([availableFrom, Math.min(availableFrom + 30, delivery.promised), delivery.promised]))
     : [delivery.planned, Math.ceil((delivery.planned + 1) / 30) * 30].filter((time) => time < 1440);
@@ -412,20 +462,35 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSave(value);
+    onSave(correction);
   }
 
   return <section className="panel detail" aria-labelledby="delivery-title">
-    <div className="detail-heading"><span><Package size={16} /> {delivery.id}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
+    <div className="detail-heading"><span><Package size={16} /> {deliveryLabel(delivery)}</span><span><MapPin size={16} /> {delivery.area}, {delivery.city}</span></div>
     <h2 id="delivery-title">{issueLabel(delivery, issue)}</h2>
-    {issue !== "address" && (
+    {issue === "address" && !update && <div className="issue-summary">
+      <span>Customer service confirmed the flat number</span><strong className="confirmed-value">{exampleNumber}</strong>
+      <p>Enter this number, then save the address for the driver.</p>
+    </div>}
+    {issue === "access" && !update && <div className="issue-summary">
+      <span>Building reception confirmed the gate code</span><strong className="confirmed-value">{exampleNumber}</strong>
+      <p>Save the code so the driver can get through the gate.</p>
+    </div>}
+    {issue === "loading" && !update && <div className="issue-summary">
+      <dl className="timing">
+        <div><dt>Parcel is on</dt><dd>{delivery.loadedOnVan}</dd></div>
+        <div><dt>Parcel belongs on</dt><dd>{delivery.assignedVan}</dd></div>
+      </dl>
+      <p>Ask the loading team to move the parcel to {delivery.assignedVan}. Confirm once they’ve moved it.</p>
+    </div>}
+    {timeChange && (
       <div className="issue-summary">
         <dl className="timing">
-          <div><dt>{issue === "availability" ? "Planned delivery" : "Customer was told by"}</dt><dd>{timeLabel(issue === "availability" ? delivery.planned : delivery.promised)}</dd></div>
+          <div><dt>{issue === "availability" ? "Planned delivery" : "Customer expects delivery by"}</dt><dd>{timeLabel(issue === "availability" ? delivery.planned : delivery.promised)}</dd></div>
           <div><dt>{issue === "availability" ? "Customer can receive it from" : "Driver expects to arrive"}</dt><dd>{timeLabel(issue === "availability" ? availableFrom : delivery.planned)}</dd></div>
         </dl>
         <p>{issue === "availability"
-          ? <>The customer said this on the phone. <strong>Pick a time from {earliestTime} to {latestTime}.</strong></>
+          ? <>The customer said this on the phone. <strong>Pick a time from {earliestTime} to {latestTime}.</strong> The update tells the driver when to arrive.</>
           : <>Call the customer to agree on a new time. <strong>Choose {earliestTime} or later.</strong></>}</p>
       </div>
     )}
@@ -441,13 +506,14 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
     </div>}
     {expired && <p className="follow-up">It’s past {timeLabel(delivery.actBy)}. Check whether the driver already tried to deliver this package.</p>}
     {!update && !expired && <form onSubmit={submit} className="edit-form">
-      <label htmlFor="correction">{label}</label>
-      <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type="text"
-        placeholder={issue === "address" ? `e.g. ${exampleNumber}` : `e.g. ${earliestTime}`} maxLength={issue === "address" ? 20 : 5} autoComplete="off"
-        aria-describedby="save-help" required />
-      {issue === "address" ? (
-        <button className="button secondary example-button" type="button" onClick={() => setValue(exampleNumber)}>Use example {exampleNumber}</button>
-      ) : (
+      {issue !== "loading" && <>
+        <label htmlFor="correction">{label}</label>
+        <input id="correction" value={value} onChange={(event) => setValue(event.target.value)} type="text"
+          inputMode={issue === "access" ? "numeric" : undefined}
+          placeholder={`e.g. ${timeChange ? earliestTime : exampleNumber}`} maxLength={timeChange ? 5 : issue === "access" ? 8 : 20}
+          autoComplete="off" aria-describedby="save-help" required />
+      </>}
+      {timeChange && (
         <div className="time-options" aria-label="Suggested times">
           {suggestions.map((time) => {
             const option = timeLabel(time);
@@ -456,8 +522,8 @@ function DeliveryDetail({ delivery, issue, update, minute, handoffBlocked, disab
           })}
         </div>
       )}
-      <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, value)}>
-        {issue === "address" ? "Save address" : "Save new time"} <ArrowRight size={17} />
+      <button className="button primary" type="submit" disabled={disabled || !validCorrection(delivery, issue, correction)}>
+        {submitLabel} <ArrowRight size={17} />
       </button>
       <small id="save-help">{handoffBlocked ? "Saves in this browser. The driver still needs the update." : "Saves in this browser and updates the demo driver screen."}</small>
     </form>}
